@@ -23,7 +23,6 @@ request@{
 let
   inherit (builtins)
     attrNames
-    concatLists
     deepSeq
     foldl'
     listToAttrs
@@ -54,88 +53,7 @@ let
   # IDs must be context-free; original package values retain their build dependencies.
   key = package: builtins.unsafeDiscardStringContext (toString package);
 
-  /**
-    Compare values recursively, including the build context of strings.
-
-    Unequal Nix types return false. Evaluation or comparison can throw;
-    mergeSettings catches failures and reports a conflicting setting.
-
-    # Type
-
-    ```
-    sameValue :: a -> b -> Bool
-    ```
-  */
-  sameValue =
-    a: b:
-    if builtins.typeOf a != builtins.typeOf b then
-      false
-    else if builtins.isString a then
-      a == b && builtins.getContext a == builtins.getContext b
-    else if builtins.isList a then
-      builtins.length a == builtins.length b && lib.all lib.id (lib.zipListsWith sameValue a b)
-    else if builtins.isAttrs a then
-      if lib.isDerivation a && lib.isDerivation b then
-        sameValue (toString a) (toString b)
-      else
-        attrNames a == attrNames b && lib.all (name: sameValue a.${name} b.${name}) (attrNames a)
-    else
-      a == b;
-  triggerForms = import ./trigger-forms.nix { inherit lib fail; };
-
-  /**
-    Normalize valid trigger representations for comparison only.
-
-    Preserve the first supplied settings and omission. Invalid raw resolver
-    metadata falls back to strict equality; compiler validation remains separate.
-    Conditions deduplicate with context-sensitive equality, never by sorting or
-    combining declarations. Key duplicates remain observable runtime conflicts.
-
-    # Type
-
-    ```
-    comparisonValue :: String -> a -> a
-    ```
-  */
-  comparisonValue =
-    field: value:
-    if !builtins.hasAttr field triggerForms then
-      value
-    else
-      let
-        comparison = builtins.tryEval (
-          let
-            entries = triggerForms.${field} value;
-            normalized =
-              if field == "onKeys" then
-                entries
-              else
-                foldl' (acc: entry: if lib.any (sameValue entry) acc then acc else acc ++ [ entry ]) [ ] entries;
-          in
-          deepSeq normalized normalized
-        );
-      in
-      if comparison.success then comparison.value else value;
-
-  /**
-    Deduplicate and lexically sort context-free string identifiers.
-
-    # Type
-
-    ```
-    sortedUnique :: [String] -> [String]
-    ```
-  */
-  sortedUnique =
-    values:
-    attrNames (
-      listToAttrs (
-        map (v: {
-          name = v;
-          value = true;
-        }) values
-      )
-    );
+  mergeSettings = import ./resolve/settings.nix { inherit lib fail; };
 
   /**
     Validate a tool list; the runtime also deduplicates and sorts by output path.
@@ -157,46 +75,42 @@ let
     else if graphOnly then
       values
     else
-      let
-        indexed = foldl' (
-          acc: p: if builtins.hasAttr (key p) acc then acc else acc // { ${key p} = p; }
-        ) { } values;
-      in
-      map (id: indexed.${id}) (attrNames indexed);
+      # listToAttrs keeps the first value per path, attrValues follows path order.
+      builtins.attrValues (listToAttrs (map (package: lib.nameValuePair (key package) package) values));
 
   /**
-    Flatten an inspected tree into occurrences with their input locations.
+    Assign each occurrence its location and ID once. Parents and roots use
+    these same IDs, including for nested package groups.
 
     # Type
 
     ```
-    collect :: String -> InspectedDefinition -> [Occurrence]
+    collect :: String -> InspectedDefinition -> { id :: String, occurrences :: [Occurrence] }
     ```
   */
   collect =
     origin: node:
-    [
-      {
-        inherit origin;
-        inherit (node) definition;
-        id = if node.definition ? packages then "packages:${origin}" else key node.definition.plugin;
-        dependencies = lib.imap0 (
-          i: child:
-          if child.definition ? packages then
-            "packages:${origin}.dependPlugins[${toString i}]"
-          else
-            key child.definition.plugin
-        ) node.dependencies;
-      }
-    ]
-    ++ concatLists (
-      lib.imap0 (i: child: collect "${origin}.dependPlugins[${toString i}]" child) node.dependencies
-    );
-  trees = inspectDefinitions plugins;
-  occurrences = concatLists (lib.imap0 (i: node: collect "plugins[${toString i}]" node) trees);
+    let
+      inherit (node) definition;
+      id = if definition ? packages then "packages:${origin}" else key definition.plugin;
+      children = lib.imap0 (i: collect "${origin}.dependPlugins[${toString i}]") node.dependencies;
+    in
+    {
+      inherit id;
+      occurrences = [
+        {
+          inherit id origin definition;
+          dependencies = map (child: child.id) children;
+        }
+      ]
+      ++ lib.concatMap (child: child.occurrences) children;
+    };
+  trees = lib.imap0 (i: collect "plugins[${toString i}]") (inspectDefinitions plugins);
+  occurrences = lib.concatMap (tree: tree.occurrences) trees;
   configurations = builtins.filter (o: o.definition ? packages) occurrences;
 
-  # A group member declares a package, not a singleton configuration/default.
+  # Keep explicit declarations first for package selection and provenance.
+  # A member contributes only its physical loadAfter policy, never group hooks.
   packageOccurrences =
     builtins.filter (o: !(o.definition ? packages)) occurrences
     ++ lib.concatMap (
@@ -204,14 +118,18 @@ let
       lib.imap0 (i: package: {
         id = key package;
         origin = "${o.origin}.packages[${toString i}]";
-        definition.plugin = package;
+        definition = {
+          plugin = package;
+        }
+        // lib.optionalAttrs (o.definition ? loadAfter) {
+          inherit (o.definition) loadAfter;
+        };
         dependencies = [ ];
         memberOnly = true;
       }) o.definition.packages
     ) configurations;
-  groups = foldl' (
-    acc: occurrence: acc // { ${occurrence.id} = (acc.${occurrence.id} or [ ]) ++ [ occurrence ]; }
-  ) { } packageOccurrences;
+  byPackage = builtins.groupBy (o: o.id) packageOccurrences;
+  singletons = mapAttrs (_: builtins.filter (o: !(o.memberOnly or false))) byPackage;
 
   /**
     Collect named tests without comparing functions or evaluating their bodies.
@@ -257,81 +175,14 @@ let
       ) acc (attrNames declared)
   ) { } occurrences;
 
-  /**
-    Merge equal settings for one identity and retain each field's first origin.
-
-    Conflicting or incomparable values throw. Dependencies and external
-    packages are collected separately, rather than included in values.
-
-    # Type
-
-    ```
-    mergeSettings :: String -> [Occurrence] -> { values :: AttrSet, origins :: AttrsOf String }
-    ```
-  */
-  mergeSettings =
-    id: declarations:
-    foldl'
-      (
-        acc: occurrence:
-        let
-          fields = lib.filterAttrs (name: value: name != "lazy" || value != null) (
-            builtins.removeAttrs occurrence.definition [
-              "plugin"
-              "packages"
-              "dependPlugins"
-              "extraPackages"
-              "test"
-              "tests"
-            ]
-          );
-        in
-        foldl' (
-          state: field:
-          if builtins.hasAttr field state.values then
-            let
-              comparison = builtins.tryEval (
-                sameValue (comparisonValue field state.values.${field}) (comparisonValue field fields.${field})
-              );
-            in
-            if comparison.success && comparison.value then
-              state
-            else
-              fail "conflicting field '${field}' for '${id}' at ${state.origins.${field}} and ${occurrence.origin}"
-          else
-            {
-              values = state.values // {
-                ${field} = fields.${field};
-              };
-              origins = state.origins // {
-                ${field} = occurrence.origin;
-              };
-            }
-        ) acc (attrNames fields)
-      )
-      {
-        values = { };
-        origins = { };
-      }
-      declarations;
-
   nodes = mapAttrs (
     id: declarations:
     let
-      # Apply the default after merging so shorthand does not conflict with an
-      # explicit declaration of the same package elsewhere in the graph.
-      settings = {
-        lazy = false;
-      }
-      // (mergeSettings id declarations).values;
-      dependencies = concatLists (map (o: o.dependencies) declarations);
-      afterDeclarations =
-        declarations
-        ++ builtins.filter (o: builtins.elem id (map key o.definition.packages)) configurations;
+      settings = mergeSettings id singletons.${id};
+      dependencies = lib.concatMap (o: o.dependencies) singletons.${id};
       afterSettings = lib.unique (
-        map (o: o.definition.loadAfter) (builtins.filter (o: o.definition ? loadAfter) afterDeclarations)
+        lib.concatMap (o: lib.optional (o.definition ? loadAfter) o.definition.loadAfter) declarations
       );
-
     in
     {
       inherit id;
@@ -346,13 +197,13 @@ let
         };
       package = (builtins.head declarations).definition.plugin;
       placement = "opt";
-      dependencies = sortedUnique dependencies;
+      dependencies = attrNames (builtins.groupBy lib.id dependencies);
       extraPackages = packageSet "extraPackages for '${id}'" (
-        concatLists (map (o: o.definition.extraPackages or [ ]) declarations)
+        lib.concatMap (o: o.definition.extraPackages or [ ]) singletons.${id}
       );
       origins = map (o: o.origin) declarations;
     }
-  ) groups;
+  ) byPackage;
   configurationNodes = listToAttrs (
     map (o: {
       name = o.id;
@@ -361,157 +212,69 @@ let
 
         # Duplicate packages are harmless: retain the first declaration position.
         members = lib.unique (map key o.definition.packages);
-        settings = {
-          lazy = false;
-        }
-        // (mergeSettings o.id [ o ]).values;
+        settings = mergeSettings o.id [ o ];
         origins = [ o.origin ];
         extraPackages = packageSet "extraPackages for '${o.id}'" (o.definition.extraPackages or [ ]);
       };
     }) configurations
   );
+  # Only configuration vertices participate in the dependency graph.
+  # Membership alone must not seed a singleton load before group preConfig.
   vertices =
-    mapAttrs (
-      id: node:
-      node
-      // {
-        members = [ id ];
+    mapAttrs (id: node: {
+      inherit (node) dependencies;
+      members = [ id ];
+      startup = singletons.${id} != [ ] && !node.settings.lazy;
+    }) nodes
+    // mapAttrs (_: node: {
+      inherit (node) dependencies members;
+      startup = !node.settings.lazy;
+    }) configurationNodes;
+  units = import ./resolve/units.nix { inherit lib fail; } vertices;
 
-        # Membership alone must not seed a second startup load before group preConfig.
-        startup = lib.any (o: !(o.memberOnly or false)) groups.${id} && !node.settings.lazy;
-      }
-    ) nodes
-    // mapAttrs (_: node: node // { startup = !node.settings.lazy; }) configurationNodes;
-  ids = attrNames vertices;
+  rootTools = packageSet "root extraPackages" extraPackages;
+  tools = packageSet "extraPackages" (
+    rootTools
+    ++ lib.concatMap (node: node.extraPackages) (builtins.attrValues (nodes // configurationNodes))
+  );
 
   /**
-    Find all reachable identifiers, including starts, without revisiting cycles.
-
-    The first argument returns outgoing edges for an identifier.
+    Force tool validation without traversing opaque derivation attributes.
+    The graph exporter can inspect names without resolving output paths.
 
     # Type
 
     ```
-    closure :: (String -> [String]) -> [String] -> [String]
+    validateTools :: [Package] -> Int | [String]
     ```
   */
-  closure =
-    edges: starts:
-    map (entry: entry.key) (
-      builtins.genericClosure {
-        startSet = map (id: { key = id; }) starts;
-        operator = item: map (id: { key = id; }) (edges item.key);
-      }
-    );
-
-  # shortcut: mutual reachability stores O(V^2) reachability; benchmark before large migrations.
-  reachable = listToAttrs (
-    map (id: {
-      name = id;
-      value = listToAttrs (
-        map (other: {
-          name = other;
-          value = true;
-        }) (closure (n: vertices.${n}.dependencies) [ id ])
-      );
-    }) ids
-  );
-  components =
-    foldl'
-      (
-        acc: id:
-        if builtins.elem id acc.assigned then
-          acc
-        else
-          let
-            members = builtins.filter (
-              other: (reachable.${id}.${other} or false) && (reachable.${other}.${id} or false)
-            ) ids;
-          in
-          {
-            assigned = acc.assigned ++ members;
-            values = acc.values ++ [ members ];
-          }
-      )
-      {
-        assigned = [ ];
-        values = [ ];
-      }
-      ids;
-  owner = listToAttrs (
-    lib.concatMap (
-      members:
-      map (id: {
-        name = id;
-        value = builtins.head members;
-      }) members
-    ) components.values
-  );
-  unitsById = listToAttrs (
-    map (
-      members:
-      let
-        id = builtins.head members;
-      in
-      {
-        name = id;
-        value = {
-          inherit id;
-          members = lib.unique (lib.concatMap (member: vertices.${member}.members) members);
-          configurations = members;
-          dependencies = builtins.filter (other: other != id) (
-            sortedUnique (lib.concatMap (member: map (d: owner.${d}) vertices.${member}.dependencies) members)
-          );
-          cyclic = builtins.length members > 1 || builtins.elem id vertices.${id}.dependencies;
-        };
-      }
-    ) components.values
-  );
-  sorted = lib.toposort (a: b: builtins.elem a.id b.dependencies) (builtins.attrValues unitsById);
-  ordered =
-    if sorted ? result then sorted.result else fail "internal error: SCC condensation is cyclic";
-  startupSeeds = sortedUnique (
-    map (id: owner.${id}) (builtins.filter (id: vertices.${id}.startup) ids)
-  );
-  startupClosure = closure (id: unitsById.${id}.dependencies) startupSeeds;
-  units = map (unit: unit // { startup = builtins.elem unit.id startupClosure; }) ordered;
-
-  # Force validation without recursively forcing derivation passthru attributes.
-  validation = mapAttrs (_: node: {
-    fields = attrNames node.settings;
-    inherit (node) dependencies;
-    loadAfter = node.settings.loadAfter or false;
-    tools = if graphOnly then builtins.length node.extraPackages else map key node.extraPackages;
-  }) nodes;
-  rootTools = packageSet "root extraPackages" extraPackages;
-  tools = packageSet "extraPackages" (
-    rootTools ++ lib.concatMap (id: vertices.${id}.extraPackages) ids
-  );
+  validateTools = packages: if graphOnly then builtins.length packages else map key packages;
+  validation = [
+    (attrNames tests)
+    (mapAttrs (_: node: {
+      fields = attrNames node.settings;
+      inherit (node) dependencies;
+      loadAfter = node.settings.loadAfter or false;
+      tools = validateTools node.extraPackages;
+    }) nodes)
+    (validateTools tools)
+  ];
 in
-deepSeq (attrNames tests) (
-  deepSeq validation (
-    deepSeq (if graphOnly then builtins.length tools else map key tools) (
-      {
-        inherit
-          nodes
-          units
-          tests
-          configurationNodes
-          ;
-        roots = lib.unique (
-          lib.imap0 (
-            i: node:
-            if node.definition ? packages then "packages:plugins[${toString i}]" else key node.definition.plugin
-          ) trees
-        );
-        startupUnits = map (unit: unit.id) (builtins.filter (unit: unit.startup) units);
-        extraPackages = tools;
-        metadata = builtins.removeAttrs request [
-          "plugins"
-          "extraPackages"
-        ];
-      }
-      // lib.optionalAttrs graphOnly { rootExtraPackages = rootTools; }
-    )
-  )
+deepSeq validation (
+  {
+    inherit
+      nodes
+      units
+      tests
+      configurationNodes
+      ;
+    roots = lib.unique (map (tree: tree.id) trees);
+    startupUnits = map (unit: unit.id) (builtins.filter (unit: unit.startup) units);
+    extraPackages = tools;
+    metadata = builtins.removeAttrs request [
+      "plugins"
+      "extraPackages"
+    ];
+  }
+  // lib.optionalAttrs graphOnly { rootExtraPackages = rootTools; }
 )

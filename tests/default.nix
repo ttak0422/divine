@@ -96,6 +96,8 @@ suites
         "testRejectUnnamedTest"
         "testSharedAfterPolicy"
         "testSharedHooks"
+        "testSingletonAndMemberAfterConflict"
+        "testSingletonAndMemberProvenance"
         "testSingletonSettingsRemainIndependent"
       ];
       definitions = [
@@ -186,6 +188,7 @@ suites
         "testConfigConflict"
         "testConflictNotHiddenByToolQuery"
         "testConflictReportsBothLocations"
+        "testConnectedCycles"
         "testContextualPackage"
         "testCycleStartup"
         "testCycleTools"

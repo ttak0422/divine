@@ -265,6 +265,75 @@ in
       loadAfter = false;
     }
   ];
+  testSingletonAndMemberProvenance = {
+    expr =
+      let
+        result = compile [
+          {
+            packages = [
+              a
+              b
+              a
+            ];
+            config = "shared()";
+            dependPlugins = [
+              {
+                packages = [ a ];
+                loadAfter = true;
+              }
+            ];
+          }
+          {
+            plugin = a // {
+              marker = "explicit";
+            };
+            lazy = true;
+          }
+        ];
+        node = result.graph.nodes.${id a};
+      in
+      {
+        inherit (node) origins settings;
+        inherit (node.package) marker;
+        inherit (result.graph) startupUnits;
+      };
+    expected = {
+      marker = "explicit";
+      origins = [
+        "plugins[1]"
+        "plugins[0].packages[0]"
+        "plugins[0].packages[2]"
+        "plugins[0].dependPlugins[0].packages[0]"
+      ];
+      settings = {
+        lazy = true;
+        loadAfter = true;
+      };
+      startupUnits = [
+        "${group}.dependPlugins[0]"
+        group
+      ];
+    };
+  };
+  testSingletonAndMemberAfterConflict = {
+    expr =
+      (api.resolve {
+        plugins = [
+          {
+            packages = [ a ];
+            loadAfter = true;
+          }
+          {
+            plugin = a;
+            loadAfter = false;
+          }
+        ];
+      }).extraPackages;
+    expectedError = {
+      type = "ThrownError";
+      msg = "conflicting loadAfter policies";
+    };
+  };
   testRejectBothForms = invalid [
     {
       plugin = a;

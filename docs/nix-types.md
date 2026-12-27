@@ -37,7 +37,9 @@ InspectedDefinition = {
 Occurrence = {
   id :: String,
   origin :: String,
-  definition :: Definition
+  definition :: Definition,
+  dependencies :: [String],
+  memberOnly? :: Bool
 }
 Configuration = {
   plugins :: [Package | Definition],
@@ -89,6 +91,11 @@ ConfigurationNode = {
   extraPackages :: [Package],
   origins :: [String]
 }
+Vertex = {
+  members :: [String],
+  dependencies :: [String],
+  startup :: Bool
+}
 Unit = {
   id :: String,
   members :: [String],
@@ -119,9 +126,15 @@ still use the existing field-equality merge and timing rules.
 
 `units` are ordered prerequisite-first. `startupUnits` contains unit IDs;
 `Graph.extraPackages` includes global and
-recursive tools, deduplicated by output path. `mergeSettings` returns a `values`
-attribute set plus an `origins` map from each setting name to its first input
-location; this map differs from each resolved node's list of occurrence origins.
+recursive tools, deduplicated by output path. During resolution, `memberOnly`
+marks a physical package occurrence introduced by a group. The
+[settings merger](../lib/resolve/settings.nix) keeps each field's first value
+and origin together for conflict diagnostics and returns the merged settings.
+A node's `origins` still lists every occurrence.
+
+The [unit planner](../lib/resolve/units.nix) takes configuration vertices keyed
+by ID. On a vertex, `startup` records direct demand. On a unit, it includes
+demand propagated through prerequisites.
 
 ## Compiler inputs and results
 
