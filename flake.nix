@@ -94,6 +94,10 @@
           pkgs = nixpkgs.legacyPackages.${system};
           exampleConfiguration = import ./examples/example.nix { inherit pkgs; };
           exampleBundle = self.packages.${system}.example;
+          skillExample = (import ./skills/divine/assets/flake.nix).outputs {
+            divine = self;
+            inherit nixpkgs;
+          };
           eventPlans = pkgs.writeText "divine-event-plans.lua" (
             "return " + import ./tests/events.nix { inherit (pkgs) lib; }
           );
@@ -130,6 +134,7 @@
         })
         // {
           pre-commit-check = hooksFor system;
+          skill-example = skillExample.checks.${system}.telescope-handoff;
           graph =
             let
               fixture = self.lib.mkGraph {

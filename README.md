@@ -1,5 +1,23 @@
 # divine
 
+## Agent skill
+
+The [divine skill](skills/divine/SKILL.md) teaches agents to configure Neovim
+in a consuming flake. It includes a [runnable example](skills/divine/assets/flake.nix)
+with a [Telescope configuration and first-use checks](skills/divine/assets/configuration.nix).
+
+This checkout links the skill under `.agents/skills/divine`. For another project,
+copy the entire `skills/divine` directory from the pinned divine revision into
+that project's `.agents/skills/` directory. To keep a user-wide copy in sync
+with a Home Manager flake that receives `inputs`, use the pinned source directly.
+
+```nix
+home.file.".agents/skills/divine".source = "${inputs.divine}/skills/divine";
+```
+
+In a new Codex session, try `$divine Add Telescope to my existing configuration
+and verify that the first :Telescope completion loads it.`
+
 ## Development
 
 ```sh
