@@ -46,6 +46,7 @@ suites
         "testUniqueSvgIdentity"
       ];
       triggerNormalization = [
+        "testAllKeyModes"
         "testCanonicalEventRetainsContextInPlan"
         "testCommandSingletonList"
         "testConditionDuplicatesPreserveFirstOrder"
@@ -59,6 +60,7 @@ suites
         "testExplicitEmptyStillConflicts"
         "testFiletypeSingletonList"
         "testIndependentGroupsDoNotMerge"
+        "testInvalidKeyKeepsStrictComparison"
         "testInvalidRawFormsDoNotBecomeEquivalent"
         "testInvalidRawValuesKeepStrictComparison"
         "testKeyCanonicalForms"
@@ -108,6 +110,7 @@ suites
         "testCompileRejectSingletonMap"
         "testConflictingDocs"
         "testDisjointRepeatedTests"
+        "testDocsAndPackageChecksSkipLuaSources"
         "testDocsDoNotRunChecks"
         "testDuplicateAcrossPackages"
         "testDuplicateDifferentFunctions"

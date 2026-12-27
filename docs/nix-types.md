@@ -269,7 +269,9 @@ materializes this safe sentinel, but does not insert empty trigger lists into
 individual occurrences. The resolver explicitly ignores null `lazy`
 values, compares the remaining runtime/documentation fields, and applies `false` afterward.
 Known trigger fields use canonical comparison views from `lib/trigger-forms.nix`,
-shared with compilation. The resolved graph keeps each field's first raw value;
+shared with compilation. The option schema and trigger normalization both use
+[`lib/trigger-key.nix`](../lib/trigger-key.nix) to check key records.
+The resolved graph keeps each field's first raw value;
 this does not change the input adapter's preservation of supplied shapes.
 Named tests are collected separately without comparing function values.
 `nullOr` alone does not provide this merge policy. Explicit true/false conflicts
@@ -316,6 +318,9 @@ collisions. Names are globally unique across the finite input
 occurrences; repeated names fail even if their functions are the same value.
 Tests never enter the general settings-equality comparison. These functions are
 not invoked by resolution, compilation, bundle construction or documentation.
+
+Both `mkChecks` and `mkDocs` consume the normalized graph directly. Reading
+documentation or selecting a package-only check leaves Lua sources unevaluated.
 
 `mkChecks` returns a flat `AttrsOf Derivation`, suitable for flake checks, and
 rejects a selected function that returns a non-derivation. Its optional `bundle`

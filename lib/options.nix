@@ -14,28 +14,8 @@ let
   luaSource = types.either types.str types.path;
   nonempty = types.addCheck types.str (value: value != "");
   conditions = types.either nonempty (types.listOf nonempty);
-  key = types.either nonempty (
-    types.addCheck types.attrs (
-      value:
-      value ? lhs
-      && nonempty.check value.lhs
-      &&
-        builtins.attrNames (
-          builtins.removeAttrs value [
-            "lhs"
-            "mode"
-          ]
-        ) == [ ]
-      && builtins.elem (value.mode or "n") [
-        "n"
-        "i"
-        "x"
-        "s"
-        "o"
-        "t"
-      ]
-    )
-  );
+  parseKey = import ./trigger-key.nix;
+  key = types.either nonempty (types.addCheck types.attrs (value: parseKey value != null));
 
   # Recursive children are evaluated individually below, never merged by the
   # module system. Derivations are opaque and retain their original metadata.
@@ -212,10 +192,8 @@ let
           }
         ];
       };
-      names = lib.unique (required ++ builtins.attrNames value);
-      validated = lib.genAttrs names (name: evaluated.config.${name});
-      supplied = lib.genAttrs names (
-        name: if builtins.hasAttr name value then value.${name} else validated.${name}
+      supplied = lib.genAttrs (required ++ builtins.attrNames value) (
+        name: value.${name} or evaluated.config.${name}
       );
 
       # Force list element validation, but never traverse opaque packages or
@@ -229,20 +207,13 @@ let
         force :: a -> Bool
         ```
       */
-      force =
-        item:
-        if builtins.isList item then
-          builtins.foldl' (acc: child: builtins.seq (force child) acc) true item
-        else
-          builtins.seq item true;
-      checked = builtins.foldl' (acc: name: builtins.seq (force validated.${name}) acc) true (
-        builtins.attrNames supplied
-      );
+      force = item: if builtins.isList item then lib.all force item else builtins.seq item true;
+      checked = lib.all (name: force evaluated.config.${name}) (builtins.attrNames supplied);
     in
     if !rawValid then
       throw "divine input: unsupported field, invalid type or module property in configuration data"
     else
-      builtins.seq evaluated.config (builtins.seq checked supplied);
+      builtins.seq checked supplied;
 
   /**
     Validate one finite definition and recursively adapt its explicit children.
@@ -262,9 +233,9 @@ let
           throw "divine input: use exactly one of plugin and nonempty packages"
         else if raw ? packages && raw ? test then
           throw "divine input: packages definitions require explicitly named tests"
-        else if builtins.isAttrs raw && raw ? test && raw ? tests then
+        else if raw ? test && raw ? tests then
           throw "divine input: a definition cannot contain both test and tests"
-        else if builtins.isAttrs raw && raw ? test && !builtins.isFunction raw.test then
+        else if raw ? test && !builtins.isFunction raw.test then
           throw "divine input: test must be a function; use tests.<name> for named checks"
         else
           evaluate definitionOptions [

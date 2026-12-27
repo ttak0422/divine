@@ -1,16 +1,21 @@
 /**
   Normalize known trigger forms for Nix comparison and runtime-plan compilation.
 
-  Omission belongs to the caller. Return ordered lists without deduplication;
-  key duplicates remain significant and string equality may include build context.
+  Callers handle omission and supply the equality policy for string conditions.
+  Deduplicate after event canonicalization. Preserve repeated key declarations
+  so the runtime can check them for conflicts.
 
   # Type
 
   ```
-  import ./trigger-forms.nix :: { lib :: AttrSet, fail :: String -> a } -> AttrsOf (a -> [a])
+  import ./trigger-forms.nix :: { lib :: AttrSet, fail :: String -> a, deduplicate? :: [String] -> [String] } -> AttrsOf (a -> [String | Key])
   ```
 */
-{ lib, fail }:
+{
+  lib,
+  fail,
+  deduplicate ? lib.unique,
+}:
 let
   /**
     Validate and wrap one nonempty condition or list, preserving order and context.
@@ -34,72 +39,35 @@ let
     else
       fail "${context} must be a string or a list of nonempty strings";
 
-  /**
-    Normalize one key declaration or a list of declarations.
+  parseKey = import ./trigger-key.nix;
 
-    The first argument is the diagnostic context. An empty list is valid.
+  /**
+    Normalize a key or list of keys, preserving declaration order.
 
     # Type
 
     ```
-    keys :: String -> (KeyInput | [KeyInput]) -> [Key]
+    keys :: (KeyInput | [KeyInput]) -> [Key]
     ```
   */
   keys =
-    context: value:
+    value:
     let
       entries = if builtins.isString value || builtins.isAttrs value then [ value ] else value;
-
-      /**
-        Normalize one nonempty key, defaulting an omitted mode to normal mode.
-
-        Only lhs and mode are accepted in an attribute-set declaration.
-
-        # Type
-
-        ```
-        normalize :: KeyInput -> Key
-        ```
-      */
-      normalize =
-        entry:
-        if builtins.isString entry && entry != "" then
-          {
-            lhs = entry;
-            mode = "n";
-          }
-        else if
-          builtins.isAttrs entry
-          && entry ? lhs
-          && builtins.isString entry.lhs
-          && entry.lhs != ""
-          &&
-            builtins.attrNames (
-              builtins.removeAttrs entry [
-                "lhs"
-                "mode"
-              ]
-            ) == [ ]
-          && builtins.elem (entry.mode or "n") [
-            "n"
-            "i"
-            "x"
-            "s"
-            "o"
-            "t"
-          ]
-        then
-          {
-            inherit (entry) lhs;
-            mode = entry.mode or "n";
-          }
-        else
-          fail "${context} entries need lhs and an optional single mode (n/i/x/s/t/o)";
     in
-    if builtins.isList entries then
-      map normalize entries
+    if !builtins.isList entries then
+      fail "onKeys must be a key or a list of keys"
     else
-      fail "${context} must be a key or a list of keys";
+      map (
+        entry:
+        let
+          key = parseKey entry;
+        in
+        if key == null then
+          fail "onKeys entries need lhs and an optional single mode (n/i/x/s/t/o)"
+        else
+          key
+      ) entries;
   eventNames = import ./events.nix;
   eventLookup = builtins.listToAttrs (
     map (name: {
@@ -131,11 +99,17 @@ let
       in
       builtins.appendContext canonical (builtins.getContext name)
     ) (conditions "onEvents" value);
+  stringForms = {
+    onEvents = events;
+    onCommands = conditions "onCommands";
+    onFiletypes = conditions "onFiletypes";
+    onModules = conditions "onModules";
+  };
 in
-{
-  onEvents = events;
-  onCommands = conditions "onCommands";
-  onFiletypes = conditions "onFiletypes";
-  onModules = conditions "onModules";
-  onKeys = keys "onKeys";
+lib.mapAttrs (
+  _: normalize: value:
+  deduplicate (normalize value)
+) stringForms
+// {
+  onKeys = keys;
 }

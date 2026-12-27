@@ -4,13 +4,13 @@
   # Type
 
   ```
-  import ./docs.nix :: { lib :: AttrSet, compile :: CompilationConfiguration -> Compiled } -> { pkgs :: PackageSet, configuration :: CompilationConfiguration } -> Derivation
+  import ./docs.nix :: { lib :: AttrSet, resolveConfiguration :: CompilationConfiguration -> Graph } -> { pkgs :: PackageSet, configuration :: CompilationConfiguration } -> Derivation
   ```
 */
-{ lib, compile }:
+{ lib, resolveConfiguration }:
 { pkgs, configuration }:
 let
-  graph = (compile configuration).graph;
+  graph = resolveConfiguration configuration;
   documented = lib.filterAttrs (_: node: node.settings ? doc) graph.nodes;
   sections =
     lib.mapAttrsToList (

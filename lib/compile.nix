@@ -32,12 +32,8 @@ let
     "config"
     "load"
     "loadAfter"
-    "onEvents"
-    "onCommands"
-    "onFiletypes"
-    "onKeys"
-    "onModules"
-  ];
+  ]
+  ++ builtins.attrNames triggerForms;
 
   /**
     Read Lua text directly or from a Nix path, with a diagnostic context.
@@ -93,11 +89,11 @@ let
     else
       {
         triggers = {
-          events = lib.unique (triggerForms.onEvents (settings.onEvents or [ ]));
-          commands = lib.unique (triggerForms.onCommands (settings.onCommands or [ ]));
-          filetypes = lib.unique (triggerForms.onFiletypes (settings.onFiletypes or [ ]));
+          events = triggerForms.onEvents (settings.onEvents or [ ]);
+          commands = triggerForms.onCommands (settings.onCommands or [ ]);
+          filetypes = triggerForms.onFiletypes (settings.onFiletypes or [ ]);
           keys = triggerForms.onKeys (settings.onKeys or [ ]);
-          modules = lib.unique (triggerForms.onModules (settings.onModules or [ ]));
+          modules = triggerForms.onModules (settings.onModules or [ ]);
         };
       }
       // lib.optionalAttrs (settings ? preConfig) { before = callback "preConfig" "" settings.preConfig; }

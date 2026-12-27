@@ -4,12 +4,12 @@
   # Type
 
   ```
-  import ./checks.nix :: { lib :: AttrSet, compile :: CompilationConfiguration -> Compiled, mkBundle :: AttrSet -> Derivation } -> AttrSet -> AttrsOf Derivation
+  import ./checks.nix :: { lib :: AttrSet, resolveConfiguration :: CompilationConfiguration -> Graph, mkBundle :: AttrSet -> Derivation } -> AttrSet -> AttrsOf Derivation
   ```
 */
 {
   lib,
-  compile,
+  resolveConfiguration,
   mkBundle,
 }:
 {
@@ -21,7 +21,7 @@
   '',
 }:
 let
-  graph = (compile configuration).graph;
+  graph = resolveConfiguration configuration;
   context = { inherit pkgs bundle neovim; };
 in
 lib.mapAttrs (

@@ -41,7 +41,13 @@ let
         attrNames a == attrNames b && lib.all (name: sameValue a.${name} b.${name}) (attrNames a)
     else
       a == b;
-  triggerForms = import ../trigger-forms.nix { inherit lib fail; };
+  triggerForms = import ../trigger-forms.nix {
+    inherit lib fail;
+    # Unlike plain string equality, declaration comparison includes build context.
+    deduplicate = foldl' (
+      acc: entry: if lib.any (sameValue entry) acc then acc else acc ++ [ entry ]
+    ) [ ];
+  };
 
   /**
     Normalize valid trigger representations for comparison only.
@@ -54,7 +60,7 @@ let
     # Type
 
     ```
-    comparisonValue :: String -> a -> a
+    comparisonValue :: String -> a -> a | [String | Key]
     ```
   */
   comparisonValue =
@@ -63,17 +69,8 @@ let
       value
     else
       let
-        comparison = builtins.tryEval (
-          let
-            entries = triggerForms.${field} value;
-            normalized =
-              if field == "onKeys" then
-                entries
-              else
-                foldl' (acc: entry: if lib.any (sameValue entry) acc then acc else acc ++ [ entry ]) [ ] entries;
-          in
-          deepSeq normalized normalized
-        );
+        normalized = triggerForms.${field} value;
+        comparison = builtins.tryEval (deepSeq normalized normalized);
       in
       if comparison.success then comparison.value else value;
 

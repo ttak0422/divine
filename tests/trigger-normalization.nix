@@ -117,6 +117,47 @@ in
           mode = "n";
         }
       ];
+  testAllKeyModes = {
+    expr =
+      let
+        keys =
+          map
+            (mode: {
+              lhs = "x";
+              inherit mode;
+            })
+            [
+              "n"
+              "i"
+              "x"
+              "s"
+              "o"
+              "t"
+            ];
+        result = compile "onKeys" [
+          keys
+          keys
+        ];
+      in
+      result.plan.nodes.${id}.triggers.keys == keys;
+    expected = true;
+  };
+  testInvalidKeyKeepsStrictComparison = {
+    expr =
+      let
+        invalid = {
+          lhs = "x";
+          mode = "unsupported";
+        };
+        entries = [
+          invalid
+          [ invalid ]
+        ];
+        raw = api.resolve { plugins = definitions "onKeys" entries; };
+      in
+      !(builtins.tryEval raw).success && rejected "onKeys" [ invalid ];
+    expected = true;
+  };
   testConditionDuplicatesPreserveFirstOrder =
     equivalent "onCommands" "commands"
       [
