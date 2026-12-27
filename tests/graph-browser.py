@@ -3,8 +3,8 @@
 Build an example with `nix build .#graph`, then run:
     python3 tests/graph-browser.py result [chromium|firefox|webkit]
 
-The Nix/Node checks do not install a browser. This check expands the real
-export's SVG viewBox into a synthetic tall diagram to exercise CSS layout.
+The Nix/Node checks do not install a browser. Exercise the real export and
+a version with a synthetic tall viewBox to test scrolling and zoom.
 """
 
 import json
@@ -19,7 +19,8 @@ from playwright.sync_api import sync_playwright
 
 def tall_diagram(html):
     """Retain the exported nodes/viewer while enlarging the SVG canvas."""
-    opening = re.search(r"<svg\b[^>]*>", html, re.DOTALL)
+    viewport = html.index('id="graph-viewport"')
+    opening = re.compile(r"<svg\b[^>]*>").search(html, viewport)
     assert opening is not None, "Expected an exported Graphviz SVG"
     tag = opening.group()
     for key, value in [
@@ -47,6 +48,78 @@ def dimensions(page):
         pageScrollTop: scrollY
       };
     }""")
+
+
+def check_layout(page):
+    """The diagram centers in the scrollable area, clear of the controls."""
+    page.wait_for_function("""() => {
+      const viewport = document.getElementById('graph-viewport');
+      const box = viewport.getBoundingClientRect();
+      const svg = viewport.querySelector('svg').getBoundingClientRect();
+      return svg.width <= box.width && svg.height <= box.height
+        && Math.abs(svg.left + svg.right - box.left - box.right) < 3
+        && Math.abs(svg.top + svg.bottom - box.top - box.bottom) < 3;
+    }""")
+    assert page.evaluate("""() => {
+      const viewport = document.getElementById('graph-viewport');
+      const controls = document.querySelector('.zoom').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth
+        && viewport.getBoundingClientRect().bottom <= controls.top + 1
+        && [...viewport.querySelectorAll('.node')].every(node => {
+          const box = node.querySelector('path').getBoundingClientRect();
+          return [...node.querySelectorAll('text')].every(text => {
+            const label = text.getBoundingClientRect();
+            return label.left >= box.left - 1 && label.right <= box.right + 1
+              && label.top >= box.top - 1 && label.bottom <= box.bottom + 1;
+          });
+        });
+    }""")
+
+
+def check_navigation(page, data):
+    check_layout(page)
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    buttons = page.locator("#units .node-link")
+    ordered = [key for unit in data["units"] for key in unit["configurations"]]
+    assert buttons.evaluate_all("buttons => buttons.map(b => b.title)") == ordered
+    buttons.first.click()
+    assert page.locator("#identity").text_content() == ordered[0]
+    assert page.locator('.node[aria-pressed="true"]').count() == 1
+    page.keyboard.press("Escape")
+    assert page.locator("#overview").is_visible()
+
+    node = next((node for node in data["nodes"] if node["dependencies"]), data["nodes"][0])
+    page.keyboard.press("/")
+    search = page.locator("#search")
+    assert search.evaluate("input => input === document.activeElement")
+    search.fill(node["id"])
+    search.press("Enter")
+    assert search.evaluate("input => input === document.activeElement")
+    assert page.locator("#identity").text_content() == node["id"]
+    edges = page.locator(f".edge.{node['svgId']}")
+    assert page.locator(".edge.highlight").count() == edges.count()
+    if node["dependencies"]:
+        assert edges.count() > 0
+        page.locator("#dependencies .node-link").first.click()
+        assert page.locator("#identity").text_content() == node["dependencies"][0]
+        # Following a link can select a node outside the active search results.
+        page.wait_for_function("() => getComputedStyle(document.querySelector('.node.selected')).opacity === '1'")
+        assert node["id"] in page.locator("#dependents .node-link").evaluate_all("list => list.map(b => b.title)")
+    page.locator("#clear-selection").click()
+    assert page.locator(".edge.highlight").count() == 0
+    search.fill("")
+    theme = page.locator("#theme")
+    prior = page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+    theme.click()
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") != prior
+    theme.click()
+
+    page.locator("#zoom-fit").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    check_layout(page)
+    page.locator("#zoom-reset").click()
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    assert page.locator("#zoom-level").inner_text() == "100%"
 
 
 def check_docs(page, data):
@@ -128,6 +201,8 @@ def check_zoom(page):
 html = Path(sys.argv[1]).read_text()
 engine = sys.argv[2] if len(sys.argv) > 2 else "chromium"
 with tempfile.TemporaryDirectory(prefix="divine-graph-layout-") as temporary:
+    export = Path(temporary) / "graph.html"
+    export.write_text(html)
     fixture = Path(temporary) / "tall.html"
     fixture.write_text(tall_diagram(html))
     with sync_playwright() as playwright:
@@ -146,10 +221,12 @@ with tempfile.TemporaryDirectory(prefix="divine-graph-layout-") as temporary:
         requests = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda request: requests.append(request.url)
-                if request.url != fixture.as_uri() else None)
-        page.goto(fixture.as_uri())
+                if request.url not in (fixture.as_uri(), export.as_uri()) else None)
+        page.goto(export.as_uri())
         data = json.loads(page.locator("#graph-data").text_content())
         assert data["nodes"], "Use a nonempty graph export"
+        check_navigation(page, data)
+        page.goto(fixture.as_uri())
         before = dimensions(page)
         assert before["canvasHeight"] <= before["mainHeight"] + 1, before
         assert before["diagramHeight"] <= before["viewportHeight"], before
@@ -189,4 +266,4 @@ with tempfile.TemporaryDirectory(prefix="divine-graph-layout-") as temporary:
         assert not errors, errors
         assert not requests, requests
         browser.close()
-print(f"{engine}: safe Markdown, zoom gestures, pointer anchoring, ordinary scrolling, Fit, and narrow layout passed.")
+print(f"{engine}: layout, navigation, themes, safe Markdown, scrolling, zoom and Fit passed.")

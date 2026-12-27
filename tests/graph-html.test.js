@@ -11,19 +11,26 @@ function read(path) {
   assert.ok(!/[<>&]/.test(match[1]), "raw-text data is escaped");
   assert.ok(!/<(?:script|link|img|iframe)\b[^>]*(?:src|href)=/i.test(html), "no external assets");
   assert.ok(html.includes("default-src 'none'"), "restrict network access");
-  assert.ok(html.includes("<svg"), "actual Graphviz SVG is embedded");
+  assert.match(html, /<style>[\s\S]*?\.canvas\s*\{/, "viewer styles are inlined");
+  const diagram = html.match(/<div id="graph-viewport"[^>]*>\s*(<svg\b[\s\S]*?<\/svg>)/);
+  assert.ok(diagram, "the diagram viewport contains the generated SVG");
+  const svg = diagram[1].replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, code) =>
+    String.fromCodePoint(code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code)));
   const data = JSON.parse(match[1]);
   assert.equal(data.nodes.length, new Set(data.nodes.map((n) => n.id)).size, "node identities are unique");
+  const ids = new Map(data.nodes.map((node) => [node.id, node.svgId]));
   for (const node of data.nodes) {
-    const decoded = html.replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, code) => String.fromCodePoint(code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code)));
-    assert.equal(decoded.split(`id="${node.svgId}"`).length, 2, "each node has exactly one SVG element");
+    assert.equal(svg.split(`id="${node.svgId}"`).length, 2, "each node has exactly one SVG element");
+    const targets = node.kind === "configuration" ? node.dependencies.concat(node.members) : node.dependencies;
+    for (const target of targets) {
+      assert.ok(svg.includes(`class="edge ${node.svgId} ${ids.get(target)}"`), "edge carries both endpoint IDs");
+    }
   }
-  return { html, data };
+  return { html, data, svg };
 }
 
-const { html, data } = read(process.argv[2]);
-const decodedSvg = html.split('<script')[0]
-  .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, code) => String.fromCodePoint(code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code)))
+const { html, data, svg } = read(process.argv[2]);
+const decodedSvg = svg
   .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 assert.ok(decodedSvg.includes('quotes-"<&>-\\N label'), "DOT labels normalize tab spacing without changing literal punctuation");
 assert.equal(data.nodes.length, 6);

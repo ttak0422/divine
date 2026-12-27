@@ -173,6 +173,22 @@ in
       builtins.length (lib.unique (map (n: n.svgId) nodes));
     expected = 2;
   };
+  testEmptyPackageLabel = {
+    expr =
+      let
+        unnamed = a // {
+          pname = "";
+        };
+        item = node (view [ unnamed ]) (id a);
+      in
+      {
+        inherit (item) id label;
+      };
+    expected = {
+      id = id a;
+      label = "(unnamed package)";
+    };
+  };
   testRepeatedDocumentation = {
     expr = {
       count = builtins.length repeated.nodes;

@@ -21,6 +21,16 @@ let
       value = toString index;
     }) ids
   );
+  /**
+    Assign an internal SVG identifier, independent of display labels.
+
+    # Type
+
+    ```
+    svgId :: String -> String
+    ```
+  */
+  svgId = id: "graph-node-${indices.${id}}";
   owners = builtins.listToAttrs (
     lib.concatMap (
       unit:
@@ -30,6 +40,10 @@ let
       }) unit.configurations
     ) graph.units
   );
+  # A package can be needed by a startup group even if its own unit is deferred.
+  startupMembers = lib.genAttrs (lib.concatMap (
+    unit: lib.optionals unit.startup unit.members
+  ) graph.units) (_: true);
   # These are labels, not identities. Do not coerce a package to a string or
   # retain a name's string context; the export must not depend on the tool.
   toolNames =
@@ -51,12 +65,19 @@ let
     let
       node = vertices.${id};
       isPackage = builtins.hasAttr id graph.nodes;
+      name = lib.getName node.package;
       unit = owners.${id};
     in
     {
       inherit id;
-      svgId = "graph-node-${indices.${id}}";
-      label = if isPackage then lib.getName node.package else "Packages: ${builtins.head node.origins}";
+      svgId = svgId id;
+      label =
+        if !isPackage then
+          "Packages: ${builtins.head node.origins}"
+        else if name == "" then
+          "(unnamed package)"
+        else
+          name;
       kind = if isPackage then "package" else "configuration";
       doc = node.settings.doc or null;
       inherit (node) origins dependencies;
@@ -66,11 +87,7 @@ let
       unitId = unit.id;
       unitStartup = unit.startup;
       inherit (unit) cyclic;
-      physicalStartup =
-        if isPackage then
-          lib.any (candidate: candidate.startup && builtins.elem id candidate.members) graph.units
-        else
-          null;
+      physicalStartup = if isPackage then startupMembers.${id} or false else null;
     }
   ) ids;
   data = {
@@ -106,22 +123,36 @@ let
   nodeLines = map (
     node:
     "${vertex node.id} [id=${quote node.svgId}, label=${quote node.label}, "
-    + "shape=${if node.kind == "package" then "box" else "component"}, "
-    + "fillcolor=${quote (if node.kind == "package" then "#eef4ff" else "#f2eaff")}, "
-    + "penwidth=${if node.root then "2.4" else "1.2"}];"
+    + "class=${quote (node.kind + lib.optionalString node.root " root")}];"
   ) nodes;
   clusters = lib.imap0 (
     index: unit:
+    let
+      count = builtins.length unit.configurations;
+      label = "Cycle · ${toString count} node${lib.optionalString (count != 1) "s"}";
+    in
     lib.optionalString unit.cyclic (
       "subgraph cluster_${toString index} {\n"
-      + "label=${quote "Cycle · ${toString (builtins.length unit.configurations)} configuration(s)"}; "
-      + "color=\"#d78c2c\"; style=\"rounded,dashed\"; bgcolor=\"#fff9ef\";\n"
+      + "label=${quote label}; labeljust=l; margin=18; style=\"rounded,dashed\";\n"
       + lib.concatMapStringsSep "\n" (id: "${vertex id};") unit.configurations
       + "\n}"
     )
   ) graph.units;
+  /**
+    Tag each link with both endpoints so the viewer can highlight incident
+    edges without parsing Graphviz's titles or matching display names.
+
+    # Type
+
+    ```
+    edge :: GraphViewNode -> String -> String -> String
+    ```
+  */
+  edge =
+    node: target: attributes:
+    "${vertex node.id} -> ${vertex target} [class=\"${node.svgId} ${svgId target}\"${attributes}];";
   dependencies = lib.concatMap (
-    node: map (dependency: "${vertex node.id} -> ${vertex dependency};") (lib.unique node.dependencies)
+    node: map (dependency: edge node dependency "") (lib.unique node.dependencies)
   ) nodes;
   memberships = lib.concatMap (
     node:
@@ -130,8 +161,8 @@ let
     else
       lib.imap0 (
         index: member:
-        "${vertex node.id} -> ${vertex member} [style=dashed, color=\"#9c8ab9\", "
-        + "arrowhead=none, constraint=false, label=${quote (toString (index + 1))}];"
+        edge node member
+          ", style=dashed, arrowhead=none, constraint=false, label=${quote (toString (index + 1))}"
       ) node.members
   ) nodes;
 in
@@ -140,9 +171,12 @@ in
   dot = lib.concatStringsSep "\n" (
     [
       "digraph divine {"
-      "graph [rankdir=LR, bgcolor=transparent, pad=0.4, nodesep=0.5, ranksep=0.85, fontname=Helvetica, fontsize=12];"
-      "node [style=\"rounded,filled\", color=\"#5974a0\", fontcolor=\"#172946\", fontname=Helvetica, fontsize=12, margin=\"0.18,0.12\"];"
-      "edge [color=\"#71829d\", arrowsize=0.7, fontname=Helvetica, fontsize=10];"
+      # Avoid a single tall column of unrelated plugins.
+      "graph [pack=32, packmode=array];"
+      "graph [rankdir=LR, bgcolor=transparent, pad=0.14, nodesep=0.55, ranksep=0.88, fontname=Helvetica, fontsize=11];"
+      # Leave room for the icon and timing line. Plain labels remain readable without JavaScript.
+      "node [shape=box, style=\"rounded,filled\", fillcolor=white, fontname=\"Helvetica-Bold\", fontsize=12, width=2.1, height=0.84, margin=\"0.5,0.12\"];"
+      "edge [arrowsize=0.7, fontname=Helvetica, fontsize=10];"
     ]
     ++ nodeLines
     ++ clusters

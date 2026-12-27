@@ -19,9 +19,15 @@ let
 
   data = pkgs.writeText "divine-graph.json" (builtins.toJSON view.data);
   python = pkgs.python3.withPackages (ps: [ ps.markdown-it-py ]);
-  parts = map (
-    part: builtins.replaceStrings [ "@@GRAPH_SCRIPT@@" ] [ (builtins.readFile ./graph/viewer.js) ] part
-  ) (lib.splitString "@@GRAPH_SVG@@" (builtins.readFile ./graph/viewer.html));
+  template =
+    builtins.replaceStrings
+      [ "@@GRAPH_STYLE@@" "@@GRAPH_SCRIPT@@" ]
+      [
+        (builtins.readFile ./graph/viewer.css)
+        (builtins.readFile ./graph/viewer.js)
+      ]
+      (builtins.readFile ./graph/viewer.html);
+  parts = lib.splitString "@@GRAPH_SVG@@" template;
   prefix = pkgs.writeText "divine-graph-prefix.html" (builtins.head parts);
   suffix = pkgs.writeText "divine-graph-suffix.html" (builtins.elemAt parts 1);
   dot = pkgs.writeText "divine-graph.dot" view.dot;

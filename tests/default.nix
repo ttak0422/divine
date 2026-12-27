@@ -24,6 +24,7 @@ suites
         "testCycleOwnership"
         "testDocDataSeparateFromHtmlTemplate"
         "testEmptyGraph"
+        "testEmptyPackageLabel"
         "testGraphSkipsRuntimePlan"
         "testGraphToolLabelsAndTopology"
         "testGraphvizBuildOnly"

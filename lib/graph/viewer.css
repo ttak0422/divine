@@ -1,0 +1,319 @@
+:root {
+  color-scheme: light;
+  --surface: #fff;
+  --canvas: #f7f9fc;
+  --grid: #dce2ec;
+  --subtle: #f1f4f9;
+  --line: #e1e6ee;
+  --text: #162237;
+  --muted: #5f6d82;
+  --accent: #2857d9;
+  --tint: #eaf0ff;
+  --green: #08785c;
+  --purple: #8050c1;
+  --lavender: #f3edff;
+  --amber: #ae6309;
+  --cycle: #fff8ec;
+  --edge: #8594ae;
+  --border: #c3cedf;
+  --shadow: 0 2px 4px #1d2c4910, 0 4px 16px #1d2c4908;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font: 100% system-ui, sans-serif;
+  background: var(--surface);
+  color: var(--text);
+}
+:root.dark {
+  color-scheme: dark;
+  --surface: #1b2231;
+  --canvas: #121825;
+  --grid: #2b3547;
+  --subtle: #263043;
+  --line: #303b4f;
+  --text: #ebf1ff;
+  --muted: #adbcd2;
+  --accent: #91b1ff;
+  --tint: #263b65;
+  --green: #5bd5ad;
+  --purple: #c2a5ff;
+  --lavender: #382e53;
+  --amber: #f9c276;
+  --cycle: #30291f;
+  --edge: #889bb8;
+  --border: #485874;
+  --shadow: 0 3px 12px #0002;
+}
+* { box-sizing: border-box; }
+[hidden], .dark .moon, :root:not(.dark) .sun { display: none !important; }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  font-size: .875rem;
+}
+h1, h2, h3, p, ul, ol, dt, dd { margin: 0; }
+button, input { font: inherit; color: inherit; border: 0; background: transparent; }
+button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .5rem;
+  border-radius: .45rem;
+}
+button:hover:enabled { background: var(--subtle); color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon, .node use {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon { width: 1.15rem; height: 1.15rem; flex: none; }
+.symbols { position: absolute; pointer-events: none; }
+
+/* One row of controls leaves the rest of the window to the diagram. */
+header, h1, .search, footer, .legend, .legend span, .zoom, .inspector-top {
+  display: flex;
+  align-items: center;
+}
+header { gap: 1rem; padding: .9rem 1.5rem; border-bottom: 1px solid var(--line); }
+h1 { gap: .55rem; font-size: 1.3rem; letter-spacing: -.045em; font-weight: 720; }
+.brand { width: 1.85rem; height: 1.85rem; }
+h1 span {
+  border-left: 1px solid var(--line);
+  padding-left: 1.15rem;
+  margin-left: .6rem;
+  font-size: .95rem;
+  letter-spacing: -.015em;
+  font-weight: 550;
+}
+.search {
+  margin-left: auto;
+  gap: .5rem;
+  padding: 0 .6rem 0 .75rem;
+  height: 2.4rem;
+  width: min(24rem, 38vw);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--canvas);
+}
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
+#search { width: 100%; min-width: 0; outline: none; color: var(--text); padding: 0; }
+#search::placeholder { color: var(--muted); }
+kbd, #search-status { font-size: .75rem; white-space: nowrap; }
+kbd { padding: .075rem .35rem; border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); }
+#search-status:empty { display: none; }
+#next-match { padding: .25rem; color: var(--accent); }
+#theme { color: var(--muted); }
+
+/* Auto margins center a fitted graph but keep the origin reachable on overflow. */
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 26rem);
+  grid-template-rows: minmax(0, 1fr);
+}
+.canvas {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  background: radial-gradient(var(--grid) .8px, transparent 1px) center / 20px 20px var(--canvas);
+}
+#graph-viewport {
+  display: flex;
+  height: 100%;
+  overflow: auto;
+  padding: 1.5rem;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+#graph-viewport > svg { flex: none; margin: auto; }
+.node { cursor: pointer; outline: none; transition: opacity .12s; }
+.node.dimmed:not(.selected, :hover, :focus-visible) { opacity: .25; }
+.node > path {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+  filter: drop-shadow(0 2px 2px #1623440d);
+}
+.node text, .cluster text, .edge text {
+  font-family: system-ui, sans-serif;
+  /* Keep measured label widths stable when WebKit scales the viewBox. */
+  font-optical-sizing: none;
+  fill: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+}
+.node .tile { fill: var(--subtle); }
+.node .label { text-anchor: start; transform: translate(var(--label-offset), -7px); }
+.node use { color: var(--muted); }
+.node.root .tile, .node.selected .tile { fill: var(--tint); }
+.node.root use, .node.selected use { color: var(--accent); }
+.node.configuration .tile { fill: var(--lavender); }
+.node.configuration use { color: var(--purple); }
+.node .timing {
+  fill: var(--muted);
+  font-size: 9.5px;
+  font-weight: 500;
+  transform: translateX(calc(var(--label-offset) + 9px));
+}
+.node .startup { fill: var(--green); }
+.node .deferred { fill: var(--purple); }
+/* At small scales, give the full node width to the name and load timing. */
+.compact .node :is(use, .tile, circle) { display: none; }
+.compact .node .label { text-anchor: middle; transform: translateY(-8px); font-size: var(--compact-size); }
+.compact .node .timing { text-anchor: middle; transform: translateY(5px); font-size: 14px; }
+.node:is(.selected, :focus-visible) > path {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  filter: drop-shadow(0 3px 5px #3260eb24);
+}
+.node:hover > path { stroke: var(--accent); }
+.edge path { stroke: var(--edge); stroke-width: 1.4; }
+.edge polygon { fill: var(--edge); stroke: var(--edge); }
+.edge path[stroke-dasharray] { stroke: var(--purple); }
+.edge text { fill: var(--purple); }
+.edge.highlight path { stroke: var(--accent); stroke-width: 2; }
+.edge.highlight polygon { stroke: var(--accent); fill: var(--accent); }
+.cluster path { fill: var(--cycle); stroke: var(--amber); }
+.cluster text { fill: var(--amber); }
+#empty-graph { padding: 2rem; text-align: center; align-content: center; }
+#empty-graph p { color: var(--muted); margin-top: .5rem; }
+.zoom {
+  justify-self: start;
+  margin: 0 0 1.3rem 1.3rem;
+  background: var(--surface);
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  box-shadow: var(--shadow);
+  font-size: .8125rem;
+  font-weight: 550;
+}
+.zoom button { height: 2.125rem; }
+#zoom-reset { font-variant-numeric: tabular-nums; min-width: 3.6rem; }
+#zoom-fit { margin-left: .65rem; position: relative; }
+#zoom-fit::before { content: ""; position: absolute; left: -.35rem; height: 60%; border-left: 1px solid var(--line); }
+
+/* Overview and node details share a scrollable inspector. */
+aside {
+  border-left: 1px solid var(--line);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 1.6rem;
+}
+h2 { font-size: 1.15rem; font-weight: 650; letter-spacing: -.025em; }
+h3, summary { font-size: .875rem; font-weight: 620; }
+h3 { margin-bottom: .75rem; }
+h3 span { float: right; font-size: .75rem; font-weight: 400; color: var(--muted); }
+aside section, details { margin-top: 1.35rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+aside ul, aside ol { list-style: none; padding: 0; }
+#graph-summary {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  text-align: center;
+  margin: 1.25rem 0;
+  background: var(--canvas);
+  border-radius: .75rem;
+  padding: 1rem .25rem;
+}
+#graph-summary div { display: flex; flex-direction: column-reverse; gap: .25rem; }
+#graph-summary div + div { border-left: 1px solid var(--line); }
+dt { font-size: .78rem; color: var(--muted); }
+#graph-summary dd { font-size: 1.4rem; font-weight: 620; letter-spacing: -.03em; }
+#units-section { border: 0; padding-top: .35rem; }
+#units, .links { margin-inline: -.5rem; }
+#units > li + li { border-top: 1px solid var(--line); }
+.node-link {
+  display: flex;
+  justify-content: start;
+  width: 100%;
+  min-height: 2.85rem;
+  gap: .65rem;
+  font-weight: 530;
+  text-align: left;
+}
+.node-link::after {
+  content: "";
+  flex: none;
+  width: .35rem;
+  height: .35rem;
+  margin: 0 .25rem;
+  border-top: 1.5px solid var(--muted);
+  border-right: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+}
+.node-name { flex: 1; }
+.node-identity { display: block; margin-top: .25rem; font: .72rem/1.5 var(--mono); color: var(--muted); }
+.index { color: var(--muted); font: .75rem var(--mono); }
+.status { display: inline-flex; gap: .375rem; align-items: center; font-size: .75rem; font-weight: 500; color: var(--green); }
+.status::before { content: ""; flex: none; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.status.deferred { color: var(--purple); }
+#units .cyclic { border-left: 2px solid var(--amber); }
+.hint, .links .none { color: var(--muted); font-size: .825rem; line-height: 1.6; }
+.hint { margin-top: .75rem; }
+.links .none { padding-inline: .5rem; }
+.tools, #badges { display: flex; flex-wrap: wrap; gap: .45rem; }
+.tools li, .badge { padding: .25rem .5rem; border-radius: .375rem; font-size: .75rem; }
+.tools li { font-family: var(--mono); background: var(--subtle); }
+.inspector-top { justify-content: space-between; margin: -.5rem -.5rem 1rem; color: var(--muted); }
+#selection-mode { padding: .5rem; font-size: .8125rem; }
+#node-label { font-size: 1.3rem; }
+#badges { margin-top: .65rem; }
+.badge { color: var(--accent); background: var(--tint); font-weight: 550; }
+.demand div { display: flex; justify-content: space-between; font-size: .8125rem; line-height: 1.9; }
+.demand dd { font-weight: 550; }
+summary { cursor: pointer; }
+details h3 { margin: .9rem 0 .45rem; font-size: .775rem; color: var(--muted); }
+#identity, #unit-id, #origins { font: .75rem/1.6 var(--mono); }
+#doc { margin-top: 1.1rem; line-height: 1.65; }
+#doc :is(p, ul, ol, pre, blockquote) { margin: .7rem 0; }
+#doc :is(h1, h2, h3, h4, h5, h6) { display: block; font-size: 1.05em; margin: 1em 0 .4em; letter-spacing: -.02em; }
+#doc h1 { font-size: 1.4em; }
+#doc h2 { font-size: 1.2em; }
+#doc :is(ul, ol) { list-style: revert; padding-inline-start: 1.4rem; }
+#doc pre { white-space: pre-wrap; padding: .8rem; background: var(--subtle); border-radius: .5rem; }
+#doc code { font: .9em/1.6 var(--mono); background: var(--subtle); padding: .1rem .25rem; border-radius: .25rem; }
+#doc pre code { padding: 0; }
+#doc blockquote { border-left: 3px solid var(--border); padding-left: .8rem; }
+#doc a { color: var(--accent); }
+footer { padding: .7rem 1.5rem; border-top: 1px solid var(--line); color: var(--muted); justify-content: space-between; font-size: .78rem; }
+.legend { gap: 1.35rem; }
+.legend span { gap: .45rem; }
+.member-key { width: 1.2rem; border-top: 2px dashed var(--purple); }
+.cycle-key { width: 1rem; height: .8rem; border: 1px dashed var(--amber); background: var(--cycle); border-radius: .2rem; }
+#zoom-help b { margin: 0 .45rem; }
+
+@media (max-width: 760px) {
+  body { display: block; height: auto; }
+  header { display: grid; grid-template-columns: 1fr auto; gap: .6rem; padding: .8rem 1rem; }
+  h1 span { margin-left: .1rem; padding-left: .65rem; font-size: .875rem; }
+  .search { width: 100%; grid-area: 2 / 1 / 3 / -1; }
+  #search { font-size: 1rem; }
+  #search-shortcut { display: none; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(19rem, 48dvh, 33rem) auto; }
+  #graph-viewport { padding: 1rem; overscroll-behavior: auto; }
+  .zoom { margin: 0 0 1rem 1rem; }
+  aside { padding: 1.25rem; border-left: 0; border-top: 1px solid var(--line); }
+  footer { flex-direction: column; gap: .6rem; padding: .9rem .5rem; font-size: .72rem; }
+  .legend { gap: .8rem; }
+}
+@media (scripting: none) {
+  .search, #theme, .zoom, aside, #zoom-help { display: none; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .node { cursor: default; }
+  .node.root > path { stroke: var(--accent); }
+  .node.configuration > path { fill: var(--lavender); }
+  #graph-viewport:not(:has(.node)) { display: none; }
+  #graph-viewport:not(:has(.node)) + #empty-graph { display: block !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .node { transition: none; }
+}
