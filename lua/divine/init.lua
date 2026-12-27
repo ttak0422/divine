@@ -33,6 +33,35 @@
 
 local M = {}
 
+---@class divine.StartupFailure
+---@field phase string
+---@field unit? divine.UnitId
+---@field message string Original error with the Lua traceback.
+
+---@class divine.StartupStatus
+---@field state 'not_started'|'running'|'ready'|'failed'
+---@field units table<divine.UnitId, divine.UnitState> Only units attempted during setup.
+---@field failure? divine.StartupFailure The first failure, even if a caller caught it.
+
+---@type divine.StartupStatus
+local latest = { state = "not_started", units = {} }
+
+---Inspect the most recent startup without exposing the live controller.
+---@return divine.StartupStatus
+function M.startup_status() return vim.deepcopy(latest) end
+
+---Fail a check even when Neovim recovered from an init error and cleared v:errmsg.
+---@return true
+function M.assert_startup()
+  if latest.failure then error(latest.failure.message, 0) end
+  assert(latest.state == "ready", "divine: startup is " .. latest.state)
+  return true
+end
+
+---@param err any
+---@return string
+local function traceback(err) return debug.traceback(tostring(err), 2) end
+
 -- Internal prototype only; generated names and the consumer API remain proposed.
 ---@param name string Nonempty package directory name.
 ---@param hooks? divine.Hooks
@@ -61,9 +90,12 @@ local function index_plan(plan)
   return units, node_units
 end
 
----@param plan divine.Plan Compiler-produced plan; not a user configuration interface.
+---@param plan divine.Plan|fun(): divine.Plan
+---@param report divine.StartupStatus
+---@param step {phase: string}
 ---@return divine.Controller controller
-function M.setup(plan)
+local function initialize(plan, report, step)
+  if type(plan) == "function" then plan = plan() end
   local units, node_units = index_plan(plan)
   local definitions = vim.tbl_extend("error", {}, plan.nodes, plan.configurations or {})
 
@@ -93,32 +125,39 @@ function M.setup(plan)
   end
 
   ---@param unit divine.Unit
+  ---@param progress {phase: string}
   ---@return nil
-  local function run_unit(unit)
+  local function run_unit(unit, progress)
     for _, dependency in ipairs(unit.dependencies) do
       controller.load_unit(dependency)
     end
+    progress.phase = "prepare"
     packages.prepare(unit.members)
 
     -- A group has one set of triggers and callbacks, even when it shares
     -- physical members with several other configurations.
     local ids = unit.configurations or unit.members
     if cleanup then
+      progress.phase = "cleanup"
       for _, id in ipairs(ids) do
         cleanup(id)
       end
     end
     controller.states[unit.id] = "configuring"
+    progress.phase = "preConfig"
     run_hooks(ids, "before")
 
     controller.states[unit.id] = "loading"
+    progress.phase = "load"
     for _, id in ipairs(ids) do
       local definition = definitions[id]
       for _, member in ipairs(definition.members or { id }) do
         packages.load(member, definition.load)
       end
     end
+    progress.phase = "loadAfter"
     packages.load_after(unit.members)
+    progress.phase = "config"
     run_hooks(ids, "after")
   end
 
@@ -134,13 +173,21 @@ function M.setup(plan)
     if state == "configuring" or state == "loading" then return end
     assert(state == "unloaded", "divine: reentry before runtime preparation: " .. id)
     controller.states[id] = "preparing"
-    local ok, err = xpcall(run_unit, debug.traceback, unit)
+    -- Each nested load owns its phase. A failed prerequisite must keep its
+    -- identity when the requesting unit propagates the same error.
+    local progress = { phase = "dependencies" }
+    local ok, err = xpcall(run_unit, traceback, unit, progress)
+    if report.state == "running" then report.units[id] = ok and "loaded" or "failed" end
     if not ok then
       controller.states[id] = "failed"
-      controller.errors[id] = "divine: unit "
-        .. id
-        .. " failed; partial effects cannot be retried:\n"
-        .. tostring(err)
+      controller.errors[id] = ("divine: unit %s failed during %s; partial effects cannot be retried:\n%s"):format(
+        id,
+        progress.phase,
+        err
+      )
+      if report.state == "running" and not report.failure then
+        report.failure = { phase = progress.phase, unit = id, message = controller.errors[id] }
+      end
       error(controller.errors[id], 0)
     end
     controller.states[id] = "loaded"
@@ -154,13 +201,37 @@ function M.setup(plan)
 
   ---@type divine.Activate?
   local activate
+  step.phase = "register"
   cleanup, activate = require("divine.triggers").register(controller, definitions)
+  step.phase = "startupConfig"
   if plan.startup then plan.startup() end
+  step.phase = "startup_units"
   for _, id in ipairs(plan.startup_units or {}) do
     controller.load_unit(id)
   end
+  step.phase = "activate"
   if activate then activate() end
   return controller
+end
+
+---The bundle loads the generated plan inside this boundary to retain syntax errors.
+---@param plan divine.Plan|fun(): divine.Plan Compiler-produced plan or its loader.
+---@return divine.Controller controller
+function M.setup(plan)
+  ---@type divine.StartupStatus
+  local report = { state = "running", units = {} }
+  latest = report
+  local step = { phase = "plan" }
+  local ok, result = xpcall(initialize, traceback, plan, report, step)
+  if not ok and not report.failure then
+    report.failure = {
+      phase = step.phase,
+      message = ("divine: startup failed during %s:\n%s"):format(step.phase, result),
+    }
+  end
+  report.state = report.failure and "failed" or "ready"
+  if not ok then error(report.failure.message, 0) end
+  return result
 end
 
 -- The after callback is configuration, distinct from opt-in after/ scripts.

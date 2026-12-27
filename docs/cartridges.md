@@ -276,6 +276,23 @@ force them. Request `bundle` when a check wants to invoke its own Neovim with
 `-u ${bundle}/init.lua`. A custom `neovim` must expose `bin/nvim` and apply the
 intended configuration itself.
 
+The default test wrapper runs the bundle inside a checked init. If setup
+fails, it prints the diagnostic to standard error and exits with status 1
+before a later `-c 'qa!'` can hide the failure. The regular bundle still
+allows Neovim to recover interactively. The wrapper does not override
+startup behavior for a supplied Neovim package.
+
+When testing a custom launcher or an embedded UI, assert startup after the
+editor has initialized. For example, with a connected pynvim client:
+
+```python
+editor.exec_lua("require('divine').assert_startup()")
+```
+
+Let the RPC exception fail the check. The
+[startup snapshot](runtime.md#checking-startup-from-an-editor-or-an-embedded-ui)
+retains the failing unit, phase and cause for inspection.
+
 Test names must be globally unique across **all included definitions**, at roots
 and dependency depths. They are not prefixed by the local Nix binding (`skk` in
 `skk.tests.skk-input`). Every duplicate name errors, including a duplicate on the

@@ -51,6 +51,79 @@ mocked["loads explicit startup units before activating triggers"] = case(functio
   f.equal("register,prepare:early,cleanup:early,load:early,activate")
 end)
 
+mocked["distinguishes startup from later loads and returns snapshots"] = case(function(f)
+  local runtime = f.runtime
+  assert(runtime.startup_status().state == "not_started")
+  assert(not pcall(runtime.assert_startup))
+  local plan = f.singleton("early")
+  plan.startup = function()
+    assert(runtime.startup_status().state == "running")
+    assert(not pcall(runtime.assert_startup))
+  end
+  plan.startup_units = { "early" }
+  plan.nodes.late = { name = "late", after = function() error("late failure") end }
+  table.insert(plan.units, { id = "late", members = { "late" }, dependencies = {} })
+  local controller = runtime.setup(plan)
+  local status = runtime.startup_status()
+  assert(status.state == "ready" and status.units.early == "loaded" and not status.units.late)
+  status.units.early = "failed"
+  assert(not pcall(controller.load, "late"))
+  assert(runtime.assert_startup())
+  assert(vim.deep_equal(runtime.startup_status().units, { early = "loaded" }))
+end)
+
+mocked["reports the first failing prerequisite after Neovim recovers"] = case(function(f)
+  local plan = f.singleton("root")
+  plan.nodes.dep = { name = "dep", before = function() error("dep exception") end }
+  plan.units[1].dependencies = { "dep" }
+  table.insert(plan.units, { id = "dep", members = { "dep" }, dependencies = {} })
+  plan.startup_units = { "root" }
+  assert(not pcall(f.runtime.setup, plan))
+  vim.v.errmsg = ""
+  local status = f.runtime.startup_status()
+  assert(
+    status.state == "failed" and status.units.root == "failed" and status.units.dep == "failed"
+  )
+  assert(status.failure.unit == "dep" and status.failure.phase == "preConfig")
+  local ok, message = pcall(f.runtime.assert_startup)
+  assert(not ok and message == status.failure.message)
+  assert(message:find("dep exception", 1, true) and message:find("stack traceback:", 1, true))
+  f.runtime.setup(f.singleton("replacement"))
+  assert(f.runtime.assert_startup() and not f.runtime.startup_status().failure)
+end)
+
+mocked["records failures outside units without attributing them to a plugin"] = case(function(f)
+  local function check(input, phase)
+    local ok, message = pcall(f.runtime.setup, input)
+    local failure = f.runtime.startup_status().failure
+    assert(not ok and not failure.unit and failure.phase == phase)
+    assert(message:find("startup failed during " .. phase, 1, true))
+    assert(message:find("fixture exception", 1, true))
+  end
+  local function fail() error("fixture exception") end
+  check(fail, "plan")
+  local plan = f.singleton("plugin")
+  plan.startup = fail
+  check(plan, "startupConfig")
+  plan.startup = nil
+  local triggers = require("divine.triggers")
+  triggers.register = function() return nil, fail end
+  check(plan, "activate")
+  triggers.register = fail
+  check(plan, "register")
+end)
+
+mocked["keeps caught startup failures visible to checks"] = case(function(f)
+  local plan = f.singleton("caught", nil, function() error("caught fixture") end)
+  require("divine.triggers").register = function(controller)
+    return nil, function() assert(not pcall(controller.load, "caught")) end
+  end
+  f.runtime.setup(plan)
+  local status = f.runtime.startup_status()
+  assert(status.state == "failed" and status.failure.phase == "config")
+  assert(status.failure.unit == "caught" and not pcall(f.runtime.assert_startup))
+end)
+
 mocked["uses the custom load hook between before and after"] = case(function(f)
   f.trace = {}
   local replacement = f.singleton(

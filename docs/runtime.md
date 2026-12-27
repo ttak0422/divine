@@ -113,6 +113,34 @@ for Neovim events, command/key conflicts and other runtime conditions also remai
 Lua source syntax and callback execution can still fail at runtime; compilation
 does not prove user code correct.
 
+### Checking startup from an editor or an embedded UI
+
+Neovim can keep running after an init error. Inspect the most recent setup
+attempt even if another command has cleared `v:errmsg`.
+
+```vim
+:lua vim.print(require("divine").startup_status())
+```
+
+The returned snapshot has a `state` of `not_started`, `running`, `ready` or
+`failed`. Its `units` table maps each completed startup attempt to `loaded`
+or `failed`. A deferred unit that has never run has no entry. Later on-demand
+loads retain their own controller state and leave this snapshot unchanged.
+
+On failure, `failure.message` includes the original error and Lua traceback.
+`failure.unit` identifies the first failing unit, including a prerequisite
+that prevented another unit from loading. `failure.phase` identifies the
+step, such as `preConfig`, `load`, `loadAfter` or `config`. A plan error or
+a failed `startupConfig` has a phase and no unit. Errors that propagate out
+of setup still interrupt the startup list. A caller that catches a failed
+unit during setup cannot hide the failure from a later check.
+
+Call `require("divine").assert_startup()` after setup to require a successful
+result. It raises on failure or incomplete setup. Each new setup replaces
+the previous result. This covers synchronous work from the generated plan
+loader through trigger activation. It cannot detect errors swallowed within
+a hook, unrelated editor errors, scheduled work or later native scans.
+
 ### Ordinary startup scanning is a separate phase
 
 Ordinary `packadd` during init executes plugin scripts immediately. With normal

@@ -16,9 +16,23 @@
   pkgs,
   configuration,
   bundle ? mkBundle { inherit pkgs configuration; },
-  neovim ? pkgs.writeShellScriptBin "nvim" ''
-    exec ${pkgs.neovim-unwrapped}/bin/nvim -u ${bundle}/init.lua "$@"
-  '',
+  neovim ?
+    let
+      # Only the test launcher may terminate an editor on an init error.
+      checkedInit = pkgs.writeText "divine-check-init.lua" ''
+        local ok, err = pcall(function()
+          dofile("${bundle}/init.lua")
+          require("divine").assert_startup()
+        end)
+        if not ok then
+          io.stderr:write(tostring(err), "\n")
+          vim.cmd("cquit! 1")
+        end
+      '';
+    in
+    pkgs.writeShellScriptBin "nvim" ''
+      exec ${pkgs.neovim-unwrapped}/bin/nvim -u ${checkedInit} "$@"
+    '',
 }:
 let
   graph = resolveConfiguration configuration;
