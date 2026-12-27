@@ -20,13 +20,15 @@ let
     local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
     vim.opt.runtimepath:prepend(root)
     vim.opt.packpath:prepend(root)
-    require("divine.after").add_runtime_paths(${lib.generators.toLua { } compiled.runtimePaths})
-    local tools = ${lib.generators.toLua { } (lib.makeBinPath compiled.graph.extraPackages)}
-    if tools ~= "" then
-      local previous = vim.env.PATH or ""
-      vim.env.PATH = tools .. (previous ~= "" and ":" .. previous or "")
-    end
-    return require("divine").setup(dofile(root .. "/plan.lua"))
+    return require("divine").setup(function()
+      require("divine.after").add_runtime_paths(${lib.generators.toLua { } compiled.runtimePaths})
+      local tools = ${lib.generators.toLua { } (lib.makeBinPath compiled.graph.extraPackages)}
+      if tools ~= "" then
+        local previous = vim.env.PATH or ""
+        vim.env.PATH = tools .. (previous ~= "" and ":" .. previous or "")
+      end
+      return dofile(root .. "/plan.lua")
+    end)
   '';
 in
 # Keep package derivations intact. Opted-in views hide only after/plugin from
