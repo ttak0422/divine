@@ -68,18 +68,16 @@ let
     # Type
 
     ```
-    resolveConfiguration :: (Configuration -> Graph) -> CompilationConfiguration -> Graph
+    withNormalizedInput :: (Configuration -> Graph) -> CompilationConfiguration -> Graph
     ```
   */
-  resolveConfiguration = resolver: configuration: resolver (normalize configuration);
+  withNormalizedInput = resolver: configuration: resolver (normalize configuration);
+  resolveConfiguration = withNormalizedInput resolve;
   resolveGraph = import ./resolve.nix {
     inherit lib inspectDefinitions;
     graphOnly = true;
   };
-  compile = import ./compile.nix {
-    inherit lib;
-    resolveConfiguration = resolveConfiguration resolve;
-  };
+  compile = import ./compile.nix { inherit lib resolveConfiguration; };
   mkBundle = import ./bundle.nix { inherit lib compile; };
 in
 {
@@ -143,7 +141,7 @@ in
     mkChecks :: { pkgs :: PackageSet, configuration :: CompilationConfiguration, bundle? :: Derivation, neovim? :: Derivation } -> AttrsOf Derivation
     ```
   */
-  mkChecks = import ./checks.nix { inherit lib compile mkBundle; };
+  mkChecks = import ./checks.nix { inherit lib resolveConfiguration mkBundle; };
 
   /**
     Build a standalone Markdown document from inline documentation and origins.
@@ -154,7 +152,7 @@ in
     mkDocs :: { pkgs :: PackageSet, configuration :: CompilationConfiguration } -> Derivation
     ```
   */
-  mkDocs = import ./docs.nix { inherit lib compile; };
+  mkDocs = import ./docs.nix { inherit lib resolveConfiguration; };
 
   /**
     Build an offline HTML dependency graph with inline documentation on hover.
@@ -167,6 +165,6 @@ in
   */
   mkGraph = import ./graph.nix {
     inherit lib;
-    resolveConfiguration = resolveConfiguration resolveGraph;
+    resolveConfiguration = withNormalizedInput resolveGraph;
   };
 }

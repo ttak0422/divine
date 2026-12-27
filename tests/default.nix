@@ -46,6 +46,7 @@ suites
         "testUniqueSvgIdentity"
       ];
       triggerNormalization = [
+        "testAllKeyModes"
         "testCanonicalEventRetainsContextInPlan"
         "testCommandSingletonList"
         "testConditionDuplicatesPreserveFirstOrder"
@@ -59,6 +60,7 @@ suites
         "testExplicitEmptyStillConflicts"
         "testFiletypeSingletonList"
         "testIndependentGroupsDoNotMerge"
+        "testInvalidKeyKeepsStrictComparison"
         "testInvalidRawFormsDoNotBecomeEquivalent"
         "testInvalidRawValuesKeepStrictComparison"
         "testKeyCanonicalForms"
@@ -96,6 +98,8 @@ suites
         "testRejectUnnamedTest"
         "testSharedAfterPolicy"
         "testSharedHooks"
+        "testSingletonAndMemberAfterConflict"
+        "testSingletonAndMemberProvenance"
         "testSingletonSettingsRemainIndependent"
       ];
       definitions = [
@@ -106,6 +110,7 @@ suites
         "testCompileRejectSingletonMap"
         "testConflictingDocs"
         "testDisjointRepeatedTests"
+        "testDocsAndPackageChecksSkipLuaSources"
         "testDocsDoNotRunChecks"
         "testDuplicateAcrossPackages"
         "testDuplicateDifferentFunctions"
@@ -186,6 +191,7 @@ suites
         "testConfigConflict"
         "testConflictNotHiddenByToolQuery"
         "testConflictReportsBothLocations"
+        "testConnectedCycles"
         "testContextualPackage"
         "testCycleStartup"
         "testCycleTools"

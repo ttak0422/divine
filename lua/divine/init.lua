@@ -67,11 +67,7 @@ function M.setup(plan)
   local units, node_units = index_plan(plan)
   local definitions = vim.tbl_extend("error", {}, plan.nodes, plan.configurations or {})
 
-  ---@type table<divine.NodeId, boolean>, table<divine.NodeId, boolean>, table<divine.NodeId, string>
-  local prepared, loaded, package_errors = {}, {}, {}
-
-  ---@type table<divine.NodeId, boolean>
-  local loading = {}
+  local packages = require("divine.packages").new(plan.nodes)
 
   ---@class divine.Controller: divine.TriggerController
   ---@field states table<divine.UnitId, divine.UnitState>
@@ -86,15 +82,44 @@ function M.setup(plan)
     controller.states[id] = "unloaded"
   end
 
-  ---@param id divine.UnitId
-  ---@param err any
+  ---@param ids divine.NodeId[]
+  ---@param phase 'before'|'after'
   ---@return nil
-  local function retain_failure(id, err)
-    controller.states[id] = "failed"
-    controller.errors[id] = "divine: unit "
-      .. id
-      .. " failed; partial effects cannot be retried:\n"
-      .. tostring(err)
+  local function run_hooks(ids, phase)
+    for _, id in ipairs(ids) do
+      local hook = definitions[id][phase]
+      if hook then hook() end
+    end
+  end
+
+  ---@param unit divine.Unit
+  ---@return nil
+  local function run_unit(unit)
+    for _, dependency in ipairs(unit.dependencies) do
+      controller.load_unit(dependency)
+    end
+    packages.prepare(unit.members)
+
+    -- A group has one set of triggers and callbacks, even when it shares
+    -- physical members with several other configurations.
+    local ids = unit.configurations or unit.members
+    if cleanup then
+      for _, id in ipairs(ids) do
+        cleanup(id)
+      end
+    end
+    controller.states[unit.id] = "configuring"
+    run_hooks(ids, "before")
+
+    controller.states[unit.id] = "loading"
+    for _, id in ipairs(ids) do
+      local definition = definitions[id]
+      for _, member in ipairs(definition.members or { id }) do
+        packages.load(member, definition.load)
+      end
+    end
+    packages.load_after(unit.members)
+    run_hooks(ids, "after")
   end
 
   ---@param id divine.UnitId
@@ -109,73 +134,16 @@ function M.setup(plan)
     if state == "configuring" or state == "loading" then return end
     assert(state == "unloaded", "divine: reentry before runtime preparation: " .. id)
     controller.states[id] = "preparing"
-    local ok, err = xpcall(function()
-      for _, dependency in ipairs(unit.dependencies) do
-        controller.load_unit(dependency)
-      end
-      for _, member in ipairs(unit.members) do
-        if package_errors[member] then error(package_errors[member], 0) end
-        assert(not loading[member], "divine: reentry while shared package is loading: " .. member)
-        if not prepared[member] then
-          vim.cmd.packadd({ plan.nodes[member].name, bang = true })
-          prepared[member] = true
-        end
-      end
-      local configuration_ids = unit.configurations or unit.members
-      if cleanup then
-        for _, member in ipairs(configuration_ids) do
-          cleanup(member)
-        end
-      end
-      controller.states[id] = "configuring"
-      for _, member in ipairs(configuration_ids) do
-        local hook = definitions[member].before
-        if hook then hook() end
-      end
-      controller.states[id] = "loading"
-      for _, configuration_id in ipairs(configuration_ids) do
-        local definition = definitions[configuration_id]
-        for _, member in ipairs(definition.members or { configuration_id }) do
-          if package_errors[member] then error(package_errors[member], 0) end
-          if not loaded[member] then
-            -- A different configuration cannot finish while this physical
-            -- load is still executing. Same-unit prepared reentry returns above.
-            loading[member] = true
-            local success, message = xpcall(
-              function() (definition.load or vim.cmd.packadd)(plan.nodes[member].name) end,
-              debug.traceback
-            )
-            loading[member] = nil
-            if not success then
-              -- debug.traceback preserves non-string errors, including false.
-              -- Cache a truthy diagnostic so overlapping units cannot retry.
-              package_errors[member] = tostring(message)
-              error(package_errors[member], 0)
-            end
-            loaded[member] = true
-          end
-        end
-      end
-      local paths = {}
-      for _, member in ipairs(unit.members) do
-        local path = plan.nodes[member].after_path
-        if path then paths[#paths + 1] = path end
-      end
-      if #paths > 0 then
-        local after = require("divine.after")
-        after.ftdetect(paths)
-        after.plugins(paths)
-      end
-      for _, member in ipairs(configuration_ids) do
-        local hook = definitions[member].after
-        if hook then hook() end
-      end
-      controller.states[id] = "loaded"
-    end, debug.traceback)
+    local ok, err = xpcall(run_unit, debug.traceback, unit)
     if not ok then
-      retain_failure(id, err)
+      controller.states[id] = "failed"
+      controller.errors[id] = "divine: unit "
+        .. id
+        .. " failed; partial effects cannot be retried:\n"
+        .. tostring(err)
       error(controller.errors[id], 0)
     end
+    controller.states[id] = "loaded"
   end
 
   ---@param id divine.NodeId

@@ -37,7 +37,9 @@ InspectedDefinition = {
 Occurrence = {
   id :: String,
   origin :: String,
-  definition :: Definition
+  definition :: Definition,
+  dependencies :: [String],
+  memberOnly? :: Bool
 }
 Configuration = {
   plugins :: [Package | Definition],
@@ -89,6 +91,11 @@ ConfigurationNode = {
   extraPackages :: [Package],
   origins :: [String]
 }
+Vertex = {
+  members :: [String],
+  dependencies :: [String],
+  startup :: Bool
+}
 Unit = {
   id :: String,
   members :: [String],
@@ -119,9 +126,15 @@ still use the existing field-equality merge and timing rules.
 
 `units` are ordered prerequisite-first. `startupUnits` contains unit IDs;
 `Graph.extraPackages` includes global and
-recursive tools, deduplicated by output path. `mergeSettings` returns a `values`
-attribute set plus an `origins` map from each setting name to its first input
-location; this map differs from each resolved node's list of occurrence origins.
+recursive tools, deduplicated by output path. During resolution, `memberOnly`
+marks a physical package occurrence introduced by a group. The
+[settings merger](../lib/resolve/settings.nix) keeps each field's first value
+and origin together for conflict diagnostics and returns the merged settings.
+A node's `origins` still lists every occurrence.
+
+The [unit planner](../lib/resolve/units.nix) takes configuration vertices keyed
+by ID. On a vertex, `startup` records direct demand. On a unit, it includes
+demand propagated through prerequisites.
 
 ## Compiler inputs and results
 
@@ -256,7 +269,9 @@ materializes this safe sentinel, but does not insert empty trigger lists into
 individual occurrences. The resolver explicitly ignores null `lazy`
 values, compares the remaining runtime/documentation fields, and applies `false` afterward.
 Known trigger fields use canonical comparison views from `lib/trigger-forms.nix`,
-shared with compilation. The resolved graph keeps each field's first raw value;
+shared with compilation. The option schema and trigger normalization both use
+[`lib/trigger-key.nix`](../lib/trigger-key.nix) to check key records.
+The resolved graph keeps each field's first raw value;
 this does not change the input adapter's preservation of supplied shapes.
 Named tests are collected separately without comparing function values.
 `nullOr` alone does not provide this merge policy. Explicit true/false conflicts
@@ -303,6 +318,9 @@ collisions. Names are globally unique across the finite input
 occurrences; repeated names fail even if their functions are the same value.
 Tests never enter the general settings-equality comparison. These functions are
 not invoked by resolution, compilation, bundle construction or documentation.
+
+Both `mkChecks` and `mkDocs` consume the normalized graph directly. Reading
+documentation or selecting a package-only check leaves Lua sources unevaluated.
 
 `mkChecks` returns a flat `AttrsOf Derivation`, suitable for flake checks, and
 rejects a selected function that returns a non-derivation. Its optional `bundle`

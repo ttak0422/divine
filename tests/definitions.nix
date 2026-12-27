@@ -83,6 +83,25 @@ in
     expr = builtins.attrNames (checks [ a ]);
     expected = [ ];
   };
+  testDocsAndPackageChecksSkipLuaSources = {
+    expr =
+      let
+        plugins = [
+          {
+            plugin = a;
+            config = ./missing-runtime-source.lua;
+            doc = "Configuration example";
+            tests.package = check;
+          }
+        ];
+        docs = api.mkDocs {
+          pkgs.writeText = _: text: text;
+          configuration = { inherit plugins; };
+        };
+      in
+      lib.hasInfix "Configuration example" docs && (checks plugins).package.outPath == a.outPath;
+    expected = true;
+  };
   testNestedCollection = {
     expr = builtins.attrNames (checks [
       {

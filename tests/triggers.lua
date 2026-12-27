@@ -295,6 +295,28 @@ T["activates all matching open buffers only once"] = case(function(f)
   end
 end)
 
+T["scans open buffers once and skips replay setup for unmatched filetypes"] = case(function(f)
+  local _, activate = f.triggers.register({ load = function() error("unexpected load") end }, {
+    a = { triggers = { filetypes = { "divinefirst" } } },
+    b = { triggers = { filetypes = { "divinesecond", "divinefirst" } } },
+    c = { triggers = { commands = { "DivineUnrelated" } } },
+  })
+  local list, get = vim.api.nvim_list_bufs, vim.api.nvim_get_autocmds
+  local scans, snapshots = 0, 0
+  vim.api.nvim_list_bufs = function()
+    scans = scans + 1
+    return list()
+  end
+  vim.api.nvim_get_autocmds = function(...)
+    snapshots = snapshots + 1
+    return get(...)
+  end
+  activate()
+  vim.api.nvim_exec_autocmds("FileType", { pattern = "divineother" })
+  vim.api.nvim_list_bufs, vim.api.nvim_get_autocmds = list, get
+  assert(scans == 1 and snapshots == 0, vim.inspect({ scans, snapshots }))
+end)
+
 T["hands off normal-mode count and register on the first key"] = case(function(f)
   f.write("key", "plugin/key.lua", {
     'vim.keymap.set("n", "<F18>", function() _G.divine_key = { count = vim.v.count, register = vim.v.register } end)',
@@ -567,6 +589,60 @@ T["allows module reentry from the loaded plugin script"] = case(function(f)
   f.write("reentry", "plugin/reentry.lua", { '_G.divine_reentry = require("divine_reentry")' })
   local count = f.setup("reentry", { modules = { "divine_reentry" } })
   assert(require("divine_reentry").ready and _G.divine_reentry.ready and count() == 1)
+end)
+
+T["loads overlapping module namespaces once in node order"] = case(function(f)
+  local calls = {}
+  local name = "divine_overlap.child.module"
+  f.triggers.register({
+    load = function(id)
+      calls[#calls + 1] = id
+      if id == "c" then package.loaded[name] = { ready = true } end
+    end,
+  }, {
+    a = { triggers = { modules = { "divine_overlap", "divine_overlap.child" } } },
+    b = { triggers = { modules = { name } } },
+    c = { triggers = { modules = { "divine_overlap.child" } } },
+    d = { triggers = { modules = { "divine_overlap.ch" } } },
+  })
+  assert(require(name).ready)
+  assert(vim.deep_equal(calls, { "a", "b", "c" }), vim.inspect(calls))
+end)
+
+T["skips a module target cleaned by an earlier match"] = case(function(f)
+  local cleanup
+  local calls = {}
+  cleanup = f.triggers.register({
+    load = function(id)
+      calls[#calls + 1] = id
+      cleanup("b")
+      package.loaded.divine_module_batch = true
+    end,
+  }, {
+    a = { triggers = { modules = { "divine_module_batch" } } },
+    b = { triggers = { modules = { "divine_module_batch" } } },
+  })
+  assert(require("divine_module_batch"))
+  assert(vim.deep_equal(calls, { "a" }))
+end)
+
+T["separates open filetypes from unconditional FileType events"] = case(function(f)
+  local first = vim.api.nvim_get_current_buf()
+  local second = vim.api.nvim_create_buf(false, true)
+  vim.bo[first].filetype = "divinefirst"
+  vim.bo[second].filetype = "divinesecond"
+  local calls = {}
+  local _, activate = f.triggers.register({
+    load = function(id) calls[#calls + 1] = { id, vim.api.nvim_get_current_buf() } end,
+  }, {
+    a = { triggers = { filetypes = { "divinesecond" } } },
+    b = { triggers = { filetypes = { "divinefirst", "divinesecond" } } },
+    c = { triggers = { events = { "FileType" } } },
+  })
+  activate()
+  assert(vim.deep_equal(calls, { { "a", second }, { "b", first } }), vim.inspect(calls))
+  vim.api.nvim_exec_autocmds("FileType", { buffer = first })
+  assert(vim.deep_equal(calls[3], { "c", first }) and #calls == 3)
 end)
 
 T["preserves native once semantics for multiple patterns"] = case(function(f)

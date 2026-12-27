@@ -246,6 +246,71 @@ in
     expr = (resolve { plugins = [ ]; }).units == [ ];
     expected = true;
   };
+  testConnectedCycles = {
+    expr =
+      let
+        graph = resolve {
+          plugins = [
+            {
+              plugin = d;
+              lazy = true;
+              dependPlugins = [ c ];
+            }
+            {
+              plugin = b;
+              dependPlugins = [
+                a
+                d
+              ];
+            }
+            {
+              plugin = a;
+              lazy = true;
+              dependPlugins = [
+                b
+                c
+              ];
+            }
+            {
+              plugin = c;
+              lazy = true;
+              dependPlugins = [ d ];
+            }
+          ];
+        };
+      in
+      map (unit: {
+        inherit (unit)
+          id
+          configurations
+          dependencies
+          cyclic
+          startup
+          ;
+      }) graph.units;
+    expected = [
+      {
+        id = id c;
+        configurations = map id [
+          c
+          d
+        ];
+        dependencies = [ ];
+        cyclic = true;
+        startup = true;
+      }
+      {
+        id = id a;
+        configurations = map id [
+          a
+          b
+        ];
+        dependencies = [ (id c) ];
+        cyclic = true;
+        startup = true;
+      }
+    ];
+  };
   testPackageShorthand = {
     expr = shorthand.nodes.${id a}.package == a;
     expected = true;

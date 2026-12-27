@@ -306,6 +306,58 @@ mocked["keeps singleton configuration separate from package group membership"] =
   f.equal("prepare:a,cleanup:group,load:a,config:group,cleanup:a,config:singleton")
 end)
 
+mocked["isolates configuration failures from shared package state"] = case(function(f)
+  local controller = f.runtime.setup({
+    nodes = { a = { name = "a", after = function() f.record("singleton") end } },
+    configurations = {
+      group = { members = { "a" }, after = function() error("group config failed") end },
+    },
+    units = {
+      { id = "group", members = { "a" }, configurations = { "group" }, dependencies = {} },
+      { id = "a", members = { "a" }, dependencies = {} },
+    },
+  })
+  f.trace = {}
+  assert(not pcall(controller.load, "group"))
+  controller.load("a")
+  assert(controller.states.group == "failed" and controller.states.a == "loaded")
+  f.equal("prepare:a,cleanup:group,load:a,cleanup:a,singleton")
+end)
+
+mocked["rechecks shared load failures after a nested before hook"] = case(function(f)
+  local controller
+  controller = f.runtime.setup({
+    nodes = { a = { name = "a", load = function() error("nested load failed") end } },
+    configurations = {
+      group = {
+        members = { "a" },
+        before = function() assert(not pcall(controller.load, "a")) end,
+        load = function() f.record("unexpected retry") end,
+      },
+    },
+    units = {
+      { id = "group", members = { "a" }, configurations = { "group" }, dependencies = {} },
+      { id = "a", members = { "a" }, dependencies = {} },
+    },
+  })
+  f.trace = {}
+  local ok, message = pcall(controller.load, "group")
+  assert(not ok and message:find("nested load failed", 1, true))
+  assert(controller.states.group == "failed" and controller.states.a == "failed")
+  f.equal("prepare:a,cleanup:group,cleanup:a")
+end)
+
+mocked["keeps physical package state local to each controller"] = case(function(f)
+  local plan = f.singleton("shared")
+  local first, second = f.runtime.setup(plan), f.runtime.setup(plan)
+  f.trace = {}
+  first.load("shared")
+  first.load("shared")
+  assert(second.states.shared == "unloaded")
+  second.load("shared")
+  f.equal("prepare:shared,cleanup:shared,load:shared,prepare:shared,cleanup:shared,load:shared")
+end)
+
 mocked["rejects cross-group reentry before shared physical loading completes"] = case(function(f)
   local controller
   controller = f.runtime.setup({
