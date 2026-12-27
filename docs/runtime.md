@@ -97,6 +97,10 @@ Successful units load once through the controller. A failure is retained as a
 failed unit and is rethrown rather than retrying partly executed callbacks or
 plugin scripts. No rollback, unload or hot reload is claimed.
 
+The [controller](../lua/divine/init.lua) owns unit state and configuration
+callbacks. Its [package loader](../lua/divine/packages.lua) tracks physical
+preparation, loading and failures across overlapping configurations.
+
 The internal `setup(plan)` entry consumes compiler-produced plans, not human
 configuration. Nix validates configuration and constructs the node records,
 unique package names, callback wrappers, SCC membership, acyclic dependencies
@@ -201,6 +205,12 @@ through another wrapper or loader. No general plugin-compatibility guarantee is
 implied by the focused fixtures.
 
 ## Trigger handoff
+
+The [trigger registry](../lua/divine/triggers.lua) validates declarations
+before installing stubs. It indexes module namespaces separately from
+[events and filetypes](../lua/divine/triggers/events.lua). Activation scans
+open buffers once when filetype subscriptions remain. An unconditional
+`FileType` event subscription by itself waits for a live event.
 
 String triggers accept either one string or a list; omission and empty lists
 mean no trigger of that kind. These are prototype representations, not final
