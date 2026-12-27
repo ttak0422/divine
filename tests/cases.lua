@@ -23,10 +23,13 @@ return {
   },
   ["tests/runtime-plan.lua"] = {
     "isolated plan / deduplicates physical loads across independent overlapping configurations",
+    "isolated plan / isolates configuration failures from shared package state",
+    "isolated plan / keeps physical package state local to each controller",
     "isolated plan / keeps singleton configuration separate from package group membership",
     "isolated plan / loads explicit startup units before activating triggers",
     "isolated plan / loads ordered package groups with shared hooks and external dependencies first",
     "isolated plan / prepares SCC members before configuration and loads shared dependencies once",
+    "isolated plan / rechecks shared load failures after a nested before hook",
     "isolated plan / rejects cross-group reentry before shared physical loading completes",
     "isolated plan / rejects reentry before runtime preparation",
     "isolated plan / rejects unknown manual node and unit identifiers without loading",
