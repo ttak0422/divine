@@ -78,13 +78,15 @@ mocked["reports the first failing prerequisite after Neovim recovers"] = case(fu
   plan.units[1].dependencies = { "dep" }
   table.insert(plan.units, { id = "dep", members = { "dep" }, dependencies = {} })
   plan.startup_units = { "root" }
-  assert(not pcall(f.runtime.setup, plan))
+  local started, reason = pcall(f.runtime.setup, plan)
+  assert(not started)
   vim.v.errmsg = ""
   local status = f.runtime.startup_status()
   assert(
     status.state == "failed" and status.units.root == "failed" and status.units.dep == "failed"
   )
   assert(status.failure.unit == "dep" and status.failure.phase == "preConfig")
+  assert(reason == status.failure.message)
   local ok, message = pcall(f.runtime.assert_startup)
   assert(not ok and message == status.failure.message)
   assert(message:find("dep exception", 1, true) and message:find("stack traceback:", 1, true))
@@ -123,6 +125,30 @@ mocked["keeps caught startup failures visible to checks"] = case(function(f)
   assert(status.state == "failed" and status.failure.phase == "config")
   assert(status.failure.unit == "caught" and not pcall(f.runtime.assert_startup))
 end)
+
+mocked["reports a later startup abort without replacing the first caught failure"] = case(
+  function(f)
+    local plan = f.singleton("caught", nil, function() error("first unit failure") end)
+    require("divine.triggers").register = function(controller)
+      return nil,
+        function()
+          assert(not pcall(controller.load, "caught"))
+          error("activation aborted")
+        end
+    end
+    local ok, reason = pcall(f.runtime.setup, plan)
+    assert(not ok and reason:find("first unit failure", 1, true))
+    assert(reason:find("startup aborted during activate", 1, true))
+    assert(reason:find("activation aborted", 1, true))
+    local status = f.runtime.startup_status()
+    assert(status.state == "failed" and status.units.caught == "failed")
+    assert(status.failure.unit == "caught" and status.failure.phase == "config")
+    assert(status.failure.message:find("first unit failure", 1, true))
+    assert(not status.failure.message:find("activation aborted", 1, true))
+    local passed, message = pcall(f.runtime.assert_startup)
+    assert(not passed and message == status.failure.message)
+  end
+)
 
 mocked["uses the custom load hook between before and after"] = case(function(f)
   f.trace = {}
