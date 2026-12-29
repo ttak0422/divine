@@ -13,6 +13,13 @@ prek run --all-files
 runs generated-HTML, bundle and real-plugin integration checks; `--no-build` only evaluates check definitions.
 `nix fmt` runs the formatting and lint checks.
 
+Run `./scripts/deslop` for an optional check with a Nix-pinned
+[deslop-please](https://github.com/deterministic-machines/deslop-please).
+It analyzes Python and JavaScript. For Nix and Lua it uses only file lengths
+and directory contents to check `long-file` and `wide-directory`.
+Run `./scripts/deslop --all` to include known findings. Remove resolved
+entries from `.deslop-please.allow` (scripts) or `.deslop-layout.allow` (Nix and Lua).
+
 See the [contribution guide](CONTRIBUTING.md) for contribution formats and the
 [implementation guidelines](docs/contributing.md) for coding and test
 conventions.
