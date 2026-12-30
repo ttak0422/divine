@@ -1,0 +1,4 @@
+interface:
+  display_name: "divine"
+  short_description: "Configure and test Neovim plugins with divine in Nix"
+  default_prompt: "Use $divine to update my Neovim plugin configuration and verify the first load."

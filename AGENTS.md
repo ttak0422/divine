@@ -1,5 +1,8 @@
 # Working on divine
 
+For tasks configuring Neovim in a project that uses divine, start with the
+[divine skill](skills/divine/SKILL.md) and the consuming project's configuration.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repository or writing
 an issue, commit, or pull request. It is the shared contribution guide for human
 contributors and coding agents; use the linked templates rather than inventing
