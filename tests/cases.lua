@@ -36,6 +36,7 @@ return {
     "isolated plan / rejects cross-group reentry before shared physical loading completes",
     "isolated plan / rejects reentry before runtime preparation",
     "isolated plan / rejects unknown manual node and unit identifiers without loading",
+    "isolated plan / reports a later startup abort without replacing the first caught failure",
     "isolated plan / reports the first failing prerequisite after Neovim recovers",
     "isolated plan / retains after failures without automatic retry",
     "isolated plan / retains before failures without automatic retry",

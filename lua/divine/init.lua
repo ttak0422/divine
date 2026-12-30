@@ -230,7 +230,15 @@ function M.setup(plan)
     }
   end
   report.state = report.failure and "failed" or "ready"
-  if not ok then error(report.failure.message, 0) end
+  if not ok then
+    local message = report.failure.message
+    -- A caught unit failure may precede an independent error that aborts
+    -- setup. A propagated dependency error already includes the first trace.
+    if report.failure.unit and not result:find(message, 1, true) then
+      message = ("%s\ndivine: startup aborted during %s:\n%s"):format(message, step.phase, result)
+    end
+    error(message, 0)
+  end
   return result
 end
 

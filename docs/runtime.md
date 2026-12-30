@@ -134,6 +134,8 @@ step, such as `preConfig`, `load`, `loadAfter` or `config`. A plan error or
 a failed `startupConfig` has a phase and no unit. Errors that propagate out
 of setup still interrupt the startup list. A caller that catches a failed
 unit during setup cannot hide the failure from a later check.
+If another error then aborts setup, the exception from `setup` includes
+both causes. The snapshot and `assert_startup()` retain the first failure.
 
 Call `require("divine").assert_startup()` after setup to require a successful
 result. It raises on failure or incomplete setup. Each new setup replaces
